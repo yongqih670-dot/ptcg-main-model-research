@@ -15,7 +15,7 @@
 | [DM3](research/autonomy/activations/DM3-top100-bc-and-league-ppo-20261210/) | Top-100 回放行为克隆与联赛 PPO | 阶段脚本及 `ptcg_lab/dm3_*` |
 | [DM4](research/autonomy/activations/DM4-fast-cuda-top100-bc-ppo-20261211/) | CUDA 加速、行为克隆与 PPO | 阶段脚本及 `ptcg_lab/dm4_*` |
 | [DM5](research/autonomy/activations/DM5-specialist-league-controlled-ppo-20261212/) | 专项对手池和原对手池的控制实验 | 数据、训练控制和独立评测脚本 |
-| [DM6](research/autonomy/activations/DM6-online-loss-audit-dual-deck-ppo-20261213/) | 线上败局分析与双牌表研究 | 进行中的源码快照，截至 2026-12-13 19:39:28（北京时间） |
+| [DM6](research/autonomy/activations/DM6-online-loss-audit-dual-deck-ppo-20261213/) | 线上败局分析与双牌表研究 | 进行中的源码快照，截至 2026-12-13 19:44:38（北京时间） |
 
 ## 如何定位版本
 

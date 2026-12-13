@@ -6657,12 +6657,12 @@
   {
     "path": "source/README.md",
     "bytes": 3773,
-    "sha256": "928c363ada25f37389983910330b684c2c8601712bc32b92f1febb5c444f3526"
+    "sha256": "1bf082b0d46c231b92f481a95f221cc2d05f676c71b8a106d92f0ec066e81af1"
   },
   {
     "path": "manifests/code-20261213.json",
-    "bytes": 1712150,
-    "sha256": "3a0c0ee638ead7a801dd48abfe7a5ed3138a91917821b695b9663e384206437b"
+    "bytes": 1712495,
+    "sha256": "b694187feecbb32b783eec0c1a3a436bf938888dffd17e4a286b16aa03bffff8"
   },
   {
     "path": "source-history/experiments/06/699104db371d40-worker.py",
@@ -22078,6 +22078,11 @@
     "path": "source/research/autonomy/activations/DM6-online-loss-audit-dual-deck-ppo-20261213/dm6_loss.py",
     "bytes": 12121,
     "sha256": "8dc77c5a78d48b5b4b891a4399a373b3883e98f6c7b1cd31026b7e32d49228dd"
+  },
+  {
+    "path": "source/research/autonomy/activations/DM6-online-loss-audit-dual-deck-ppo-20261213/dm6_loss_report.py",
+    "bytes": 11031,
+    "sha256": "26d6877b5369282213f2376211ca04d53ae406fe92943cf71f58a33ca73fb24b"
   },
   {
     "path": "source/research/autonomy/activations/DM6-online-loss-audit-dual-deck-ppo-20261213/dm6_online.py",

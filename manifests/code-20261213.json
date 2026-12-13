@@ -19383,6 +19383,12 @@
    "sanitized": false,
    "sha256": "8dc77c5a78d48b5b4b891a4399a373b3883e98f6c7b1cd31026b7e32d49228dd"
   },
+  "source/research/autonomy/activations/DM6-online-loss-audit-dual-deck-ppo-20261213/dm6_loss_report.py": {
+   "bytes": 11031,
+   "origin": "research/autonomy/activations/DM6-online-loss-audit-dual-deck-ppo-20261213/dm6_loss_report.py",
+   "sanitized": false,
+   "sha256": "26d6877b5369282213f2376211ca04d53ae406fe92943cf71f58a33ca73fb24b"
+  },
   "source/research/autonomy/activations/DM6-online-loss-audit-dual-deck-ppo-20261213/dm6_online.py": {
    "bytes": 12339,
    "origin": "research/autonomy/activations/DM6-online-loss-audit-dual-deck-ppo-20261213/dm6_online.py",
@@ -33377,6 +33383,6 @@
   }
  },
  "scope": "Reviewed source snapshot only. Paths and SHA-256 refer to public copies. Historical revisions are deduplicated. DM6 is in progress.",
- "snapshot_at": "2026-12-13T19:39:28+08:00",
+ "snapshot_at": "2026-12-13T19:44:38+08:00",
  "version": 1
 }
