@@ -1,0 +1,12 @@
+--- baseline
++++ evaluated-candidate
+@@ -42,7 +42,8 @@
+     def event(self,stage,**fields):
+         folder=self.output/'control-events'
+         if folder.is_symlink():raise ValueError('Linked cooperative event directory')
+-        paths=sorted(folder.glob('[0-9]'*6+'.json'))
++        index=getattr(self,'_candidate_event_index',None)
++        paths=index.paths(folder,'[0-9]'*6+'.json') if index is not None else sorted(folder.glob('[0-9]'*6+'.json'))
+         if len(paths)>=(16384 if self.wait_recorder else 256):raise ControlledTrainingStop('Bounded cooperative event journal full')
+         path=folder/f'{len(paths):06d}.json'
+         if path.exists():raise ValueError('Cooperative event publication conflict')

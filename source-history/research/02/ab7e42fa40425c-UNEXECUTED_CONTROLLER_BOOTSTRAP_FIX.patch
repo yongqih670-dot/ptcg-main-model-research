@@ -1,0 +1,11 @@
+--- a/round_controller.py
++++ b/round_controller.py
+@@ -1,6 +1,8 @@
+ """Exactly four serial cases. Report-only resume never repeats a GPU."""
+ import argparse,datetime,json,pathlib,subprocess,sys,time
+ from round_scope import ROOT,PROJECT,read,sha,save,authority,protocol_check,latch
++# Bootstrap the production entry itself, before any archive consumer import.
++sys.path.insert(0,str(PROJECT))
+ from accounting import available,snapshot
+ from case_evidence import validate_gpu,complete_required
+ class DomainGateError(RuntimeError):pass

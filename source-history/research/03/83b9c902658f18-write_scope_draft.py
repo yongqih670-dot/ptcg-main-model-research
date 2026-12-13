@@ -1,0 +1,7 @@
+import pathlib,json
+R=pathlib.Path(__file__).resolve().parents[1]
+plan=json.loads((R.parents[1]/'plans/B4_FORWARD_EXECUTION_AND_FAILURE_POLICY_20261108.json').read_text(encoding='utf-8'))
+s={'schema':1,'scope':'framework-v16-one-B4-with-complete-original-archival','plan_sha256':'349d566d86c5133e6a607e6375dd75f247b24f5bc231184a38b09c9033965ca3','GPU_jobs_max':4,'order':['baseline','candidate','candidate','baseline'],'GPU_whole_seconds_max':10200,'GPU_runtime_seconds':9960,'GPU_total_seconds_max':40800,'CPU_total_seconds_max':5160,'CPU_archival_job_seconds_max':600,'CPU_archival_jobs_max':40,'other_CPU_job_seconds_max':1800,'attempts_max':1,'project_CPU_cap':77.08333333333333,'project_GPU_cap':184,'final_GPU_hours':8,'final_CPU_hours':12,'final_raw':6,'local_GiB':240,'server_GiB':256,'physical_free_GiB':20,'science_credit':0,'performance_sample':True,'automatic_replacement_round':False}
+(R/'B4_SCOPE.json').write_text(json.dumps(s,indent=2),encoding='utf-8')
+(R/'FAILURE_RULES.json').write_text(json.dumps({'plan_policy':plan['failure_policy'],'local_report_reconstruction_max':1,'initial_plus_reconstruction_consumers_max':2,'CPU_archive_controlled_operations_max':40,'per_case_complete_before_next':True,'no_GPU_retry_or_fifth_case':True,'required_CPU_archival_in_primary_timer':True},indent=2),encoding='utf-8')
+print('unactivated_scope_and_failure_rules_prepared_no_numeric_authority')

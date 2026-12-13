@@ -1,0 +1,129 @@
+"""Finite, source-bound server CPU preparation with streamed file transport."""
+from pathlib import Path
+import hashlib,json,os,shutil,subprocess,time,zipfile
+from ptcg_lab.io import atomic_json,read_json,sha256,utcnow
+from ptcg_lab.server_boundary_audit import ssh_command
+from pb2_remote_transport import render,upload_inputs
+
+
+def execute(root,run,config,parameters,files,worker_relative,allowed_outputs,cache_sources=None):
+    active=parameters['project_root'];job=active+'/jobs/'+run.name
+    parameters.update(job=job,deadline_unix=float(os.environ['PTCG_PB2_DEADLINE']))
+    s=read_json(root/'research/autonomy/state.json');accepted=s['forward_phases']['PB2']['HDD4_migration']['environment_work_run_id']
+    parameters['cache_root']=active+'/jobs/'+accepted+'/control'
+    prior=read_json(root/'runs'/accepted/'FROZEN_WORK_INPUTS.json')
+    cache={v['sha256']:parameters['cache_root']+'/'+v['path'] for v in prior['file_map']}
+    parameters['cache_roots']=[parameters['cache_root']]
+    for source in cache_sources or []:
+        assert source['run_id'] and all(c in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for c in source['run_id'])
+        prefix=active+'/jobs/'+source['run_id']+'/control';parameters['cache_roots'].append(prefix)
+        for row in source['file_map']:
+            rel=Path(row['path']);assert not rel.is_absolute() and '..' not in rel.parts
+            cache[row['sha256']]=prefix+'/'+rel.as_posix()
+    archive=run/'frozen-inputs.zip';mapping=[];seen=set()
+    with zipfile.ZipFile(archive,'x',compression=zipfile.ZIP_DEFLATED,compresslevel=1) as z:
+        for name,path in sorted(files.items()):
+            assert path.resolve().is_relative_to(root) and not path.is_symlink()
+            digest=sha256(path);row={'path':name,'bytes':path.stat().st_size,'sha256':digest}
+            if digest in cache:row['cached_path']=cache[digest]
+            elif digest not in seen:z.write(path,'blobs/'+digest);seen.add(digest)
+            mapping.append(row)
+        z.writestr('INPUTS.json',json.dumps({'parameters':parameters,'files':mapping}))
+    atomic_json(run/'SOURCE_INPUTS.json',{'at':utcnow(),'parameters':parameters,'files':mapping,'zip_sha256':sha256(archive),'helper_sha256':sha256(Path(__file__))})
+    deadline=parameters['deadline_unix']
+    def rpc(code,timeout=45,retry_safe=False):
+        for attempt in range(3 if retry_safe else 1):
+            try:
+                result=subprocess.run(ssh_command(config),input=code,text=True,capture_output=True,timeout=timeout)
+                if not result.returncode:return json.loads(result.stdout)
+                status=result.returncode;detail=result.stderr[-5000:]
+            except subprocess.TimeoutExpired as exc:status=None;detail=str(exc)
+            with (run/'ssh-errors.log').open('a',encoding='utf-8') as f:f.write(utcnow()+' '+detail+'\n')
+            if not retry_safe or status not in (None,255) or attempt==2 or time.time()+timeout+10>deadline:raise RuntimeError('Original CPU preparation RPC failed; preserve its identity and outputs')
+            time.sleep(3)
+    upload_inputs(config,run,archive,active,parameters['project_id'],rpc)
+    unit='ptcg-hybrid-prepare-cpu-'+run.name.rsplit('_',1)[-1]+'.service'
+    setup=render(r'''import pathlib,json,os,hashlib,zipfile,subprocess,time,signal
+signal.alarm(120)
+p=PARAMETERS;job=pathlib.Path(p['job']);assert job.resolve()==job and job.stat().st_uid==os.getuid()==1005
+control=job/'control';control.mkdir(mode=0o700);blobs=job/'input-blobs';blobs.mkdir(mode=0o700)
+with (job/'inputs.zip').open('rb') as f:assert hashlib.file_digest(f,'sha256').hexdigest()==ZIP_SHA
+with zipfile.ZipFile(job/'inputs.zip') as z:
+ inputs=json.loads(z.read('INPUTS.json'));assert inputs['parameters']==p
+ for name in z.namelist():
+  if not name.startswith('blobs/'):continue
+  digest=name.split('/')[1];assert len(digest)==64;raw=z.read(name);assert hashlib.sha256(raw).hexdigest()==digest
+  with (blobs/digest).open('xb') as f:f.write(raw)
+ checked=set()
+ for row in inputs['files']:
+  rel=pathlib.Path(row['path']);assert not rel.is_absolute() and '..' not in rel.parts
+  source=blobs/row['sha256']
+  if row.get('cached_path'):
+   source=pathlib.Path(row['cached_path']);assert any(source.resolve().is_relative_to(pathlib.Path(prefix)) for prefix in p['cache_roots']) and not source.is_symlink()
+   if row['sha256'] not in checked:
+    with source.open('rb') as f:assert hashlib.file_digest(f,'sha256').hexdigest()==row['sha256']
+    checked.add(row['sha256'])
+  assert source.stat().st_size==row['bytes'];target=control/rel;target.parent.mkdir(mode=0o700,parents=True,exist_ok=True);os.link(source,target)
+with (job/'parameters.json').open('x') as f:json.dump(p,f)
+(job/'tmp/home').mkdir(mode=0o700,parents=True)
+cores=p.get('CPU_cores',1);assert cores in (1,2)
+remaining=int(p['deadline_unix']-time.time())-60;assert 60<remaining<=p.get('job_seconds_max',1800)<=21600
+if p.get('reserved_future_bytes'):
+ import sys
+ sys.path.insert(0,str(control))
+ from ptcg_lab.server_workspace import admit
+ admit(pathlib.Path(p['project_root']),p['reserved_future_bytes'])
+command=['systemd-run','--user','--quiet','--unit='+UNIT,'--service-type=exec','--expand-environment=no','--remain-after-exit','--working-directory='+str(control),'--property=RuntimeMaxSec='+str(remaining),'--property=TimeoutStopSec=45s','--property=KillMode=control-group','--property=SendSIGKILL=yes','--property=MemoryMax='+str(8*2**30),'--property=MemorySwapMax=0','--property=TasksMax=128','--property=CPUQuota='+str(cores*100)+'%','--property=CPUWeight=20','--property=Nice=10','--property=UMask=0077','--property=StandardOutput=append:'+str(job/'stdout.log'),'--property=StandardError=append:'+str(job/'stderr.log'),'--setenv=CUDA_VISIBLE_DEVICES=','--setenv=PYTHONDONTWRITEBYTECODE=1','--setenv=PYTHONNOUSERSITE=1','--setenv=OMP_NUM_THREADS=1','--setenv=MKL_NUM_THREADS=1','--setenv=OPENBLAS_NUM_THREADS=1','--setenv=HOME='+str(job/'tmp/home'),'--setenv=TMPDIR='+str(job/'tmp'),'--setenv=XDG_CACHE_HOME='+str(job/'tmp/cache'),p['project_root']+'/.venv/bin/python','-B',str(control/WORKER),str(job/'parameters.json')]
+subprocess.run(command,capture_output=True,text=True,check=True,timeout=15)
+x=subprocess.run(['systemctl','--user','show',UNIT,'-p','InvocationID','-p','ExecMainStartTimestampMonotonic'],capture_output=True,text=True,check=True,timeout=10);d=dict(v.split('=',1) for v in x.stdout.splitlines() if '=' in v)
+print(json.dumps({'unit':UNIT,'invocation_id':d['InvocationID'],'start_monotonic':d['ExecMainStartTimestampMonotonic']}))
+''',PARAMETERS=parameters,ZIP_SHA=sha256(archive),UNIT=unit,WORKER=worker_relative)
+    handle=rpc(setup,130);atomic_json(run/'remote-job.json',handle)
+    status=render(r'''import pathlib,json,subprocess,signal
+signal.alarm(25)
+h=HANDLE;job=pathlib.Path(JOB)
+x=subprocess.run(['systemctl','--user','show',h['unit'],'-p','InvocationID','-p','ExecMainStartTimestampMonotonic','-p','ActiveState','-p','SubState','-p','Result','-p','ExecMainStatus','-p','ControlGroup'],capture_output=True,text=True,check=True,timeout=10);d=dict(v.split('=',1) for v in x.stdout.splitlines() if '=' in v)
+assert d['InvocationID']==h['invocation_id'] and d['ExecMainStartTimestampMonotonic']==h['start_monotonic']
+terminal=d['ActiveState'] in ('failed','inactive') or (d['ActiveState']=='active' and d['SubState']=='exited')
+if terminal and d['ControlGroup']:
+ cg=pathlib.Path('/sys/fs/cgroup')/d['ControlGroup'].lstrip('/');assert not cg.exists() or not (cg/'cgroup.procs').read_text().strip()
+o={'terminal':terminal,'properties':d}
+if (job/'progress.json').exists():o['progress']=json.loads((job/'progress.json').read_text())
+if terminal:
+ o['stderr_tail']=(job/'stderr.log').read_text()[-5000:]
+ if (job/'metrics.json').exists():o['metrics']=json.loads((job/'metrics.json').read_text())
+print(json.dumps(o))
+''',HANDLE=handle,JOB=job)
+    while True:
+        row=rpc(status,35,True);atomic_json(run/'progress.json',dict(row,at=utcnow()))
+        if row['terminal']:break
+        time.sleep(10)
+    atomic_json(run/'remote-terminal.json',row)
+    if row['properties']['Result']!='success' or row['properties']['ExecMainStatus']!='0' or not row.get('metrics') or (not row['metrics'].get('complete') and not parameters.get('allow_partial_evaluation')):raise RuntimeError('Original CPU artifact preparation failed; preserve its source and cost')
+    identity=rpc(render("import pathlib,hashlib,json\np=pathlib.Path(ARCHIVE)\nwith p.open('rb') as f:digest=hashlib.file_digest(f,'sha256').hexdigest()\nprint(json.dumps({'bytes':p.stat().st_size,'sha256':digest}))",ARCHIVE=job+'/artifacts.zip'),45,True)
+    atomic_json(run/'ARTIFACT_SOURCE_IDENTITY.json',identity)
+    assert 0<identity['bytes']<parameters.get('artifact_bytes_max',256*2**20)<=4*2**30
+    options=ssh_command(config)[2:];options=options[:options.index('project_user@<PTCG_SERVER_HOST>')];options[options.index('-p')]='-P'
+    package=run/'artifacts.zip';timeout=min(parameters.get('download_seconds_max',900),int(deadline-time.time()-60));assert timeout>30
+    transfer=subprocess.run([shutil.which('scp') or 'scp',*options,'project_user@<PTCG_SERVER_HOST>:'+job+'/artifacts.zip',package.relative_to(root).as_posix()],cwd=root,capture_output=True,text=True,timeout=timeout)
+    atomic_json(run/'ARTIFACT_DOWNLOAD.json',{'at':utcnow(),**identity,'exit_code':transfer.returncode,'stderr':transfer.stderr[-2000:]})
+    assert transfer.returncode==0 and package.stat().st_size==identity['bytes'] and sha256(package)==identity['sha256']
+    with zipfile.ZipFile(package) as z:
+        for item in z.infolist():
+            rel=Path(item.filename);assert not rel.is_absolute() and '..' not in rel.parts
+            assert any(rel.as_posix().startswith(prefix.rstrip('/')+'/') for prefix in allowed_outputs)
+            dst=root/rel;dst.parent.mkdir(parents=True,exist_ok=True)
+            if not dst.exists():
+                with z.open(item) as source,dst.open('xb') as out:shutil.copyfileobj(source,out,256*1024)
+                continue
+            assert parameters.get('allow_existing_output_prefix')
+            incoming=dst.with_name(dst.name+'.returned-incoming');assert not incoming.exists()
+            with z.open(item) as source,incoming.open('xb') as out:shutil.copyfileobj(source,out,256*1024)
+            if sha256(dst)==sha256(incoming):incoming.unlink();continue
+            if dst.name=='series.jsonl':
+                with dst.open('rb') as old,incoming.open('rb') as new:
+                    while block:=old.read(256*1024):assert new.read(len(block))==block
+            else:assert dst.name=='metrics.json'
+            os.replace(incoming,dst)
+    atomic_json(run/'metrics.json',row['metrics'])
+    return row['metrics']

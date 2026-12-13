@@ -1,0 +1,159 @@
+"""A service's main process guards its own private worker session.
+
+Freezing only the worker process group keeps this guardian runnable. Any
+guardian failure exits the service unsuccessfully so systemd's KillMode cleans
+up only the same service's remaining processes. No global configuration writes.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+
+from .io import atomic_json,read_json,utcnow
+from .server_workspace import owned_root,inside,admit
+from .unit_io_guard import IOBudget,parse_io
+
+
+def process_record(pid):
+    base=Path('/proc')/str(pid);fields=(base/'stat').read_text().rsplit(')',1)[1].split()
+    return {'pid':pid,'uid':base.stat().st_uid,'start_ticks':fields[19],
+            'process_group':int(fields[2]),'session':int(fields[3]),'state':fields[0]}
+
+
+class WorkerSession:
+    def __init__(self,pid,control_group):
+        self.root=process_record(pid);self.group=control_group;self.members={};self.retained={}
+        if self.root['process_group']!=pid or self.root['session']!=pid or self.root['uid']!=os.getuid():
+            raise RuntimeError('Worker does not own a private session')
+    def sample(self):
+        cg=Path('/sys/fs/cgroup')/self.group.lstrip('/')
+        members=[]
+        for listing in set(cg.rglob('cgroup.procs')):
+            for value in listing.read_text().split():
+                pid=int(value)
+                if pid==os.getpid():continue
+                record=process_record(pid)
+                if (record['uid']!=self.root['uid'] or record['process_group']!=self.root['pid']
+                        or record['session']!=self.root['pid']):raise RuntimeError('Unexpected process outside private worker session')
+                if pid in self.members and self.members[pid]['start_ticks']!=record['start_ticks']:raise RuntimeError('Worker PID identity changed')
+                self.members[pid]=record
+                io=parse_io((Path('/proc')/str(pid)/'io').read_text());old=self.retained.get(pid,(0,0))
+                self.retained[pid]=(max(old[0],io[0]),max(old[1],io[1]));members.append(record)
+        if not members:raise RuntimeError('Worker accounting disappeared before completion barrier')
+        return {'read_bytes':sum(v[0] for v in self.retained.values()),
+                'write_bytes':sum(v[1] for v in self.retained.values()),'members':members}
+    def signal(self,value):
+        current=process_record(self.root['pid'])
+        if any(current[k]!=self.root[k] for k in ['pid','uid','start_ticks','process_group','session']):
+            raise RuntimeError('Refusing signal to changed worker identity')
+        self.sample()
+        # This exact private session was created above; no names/PID patterns.
+        os.killpg(self.root['pid'],value)
+
+
+def run(ticket_path):
+    ticket=read_json(ticket_path);root=owned_root(ticket['project_root'],ticket['project_id']);job=inside(root,ticket['job_directory'])
+    if os.environ.get('PTCG_JOB_RUN_ID')!=ticket['run_id']:raise RuntimeError('Guardian ticket differs')
+    profile=ticket['resource_profile'];deadline=ticket['deadline_unix'];stop=False;child=None;session=None;frozen=False
+    events=[];samples=[];reason=None;success=False;began=time.monotonic();last_report=began;last_disk=began
+    def on_stop(*_):
+        nonlocal stop
+        stop=True
+    signal.signal(signal.SIGTERM,on_stop);signal.signal(signal.SIGINT,on_stop)
+    membership=Path('/proc/self/cgroup').read_text().strip().splitlines()
+    group=next(line[3:] for line in membership if line.startswith('0::'))
+    cg=Path('/sys/fs/cgroup')/group.lstrip('/')
+    kernel={name:(cg/name).read_text().strip() for name in ['cpu.max','memory.max','memory.swap.max']}
+    quota,period=kernel['cpu.max'].split()
+    if quota=='max' or int(quota)/int(period)>ticket['cpu_quota_cores']+.001:raise RuntimeError('CPU quota not enforced')
+    if int(kernel['memory.max'])!=ticket['memory_max_bytes'] or kernel['memory.swap.max']!='0':raise RuntimeError('Memory kernel limits differ')
+    admit(root,64*2**20)
+    atomic_json(job/'guardian-start.json',{'at':utcnow(),'pid':os.getpid(),'kernel':kernel,'control_group':group,'profile':profile})
+    budget=IOBudget(profile['read_bps'],profile['write_bps'],burst_bytes=profile['burst_bytes'],
+                    stop_debt_bytes=profile['stop_debt_bytes'],max_gap_seconds=profile['max_gap_seconds'])
+    try:
+        command=[sys.executable,'-B',str(job/'control/payload_worker.py'),'--ticket',str(ticket_path)]
+        child=subprocess.Popen(command,cwd=job/'control',start_new_session=True)
+        session=WorkerSession(child.pid,group)
+        first=session.sample();decision=budget.observe(time.monotonic(),first['read_bytes'],first['write_bytes'])
+        if decision['action']=='stop':raise RuntimeError('Initial I/O coverage failed')
+        if decision['action']=='freeze':
+            session.signal(signal.SIGSTOP);frozen=True;until=time.monotonic()+.4
+            while True:
+                states=[process_record(row['pid']) for row in first['members']]
+                if all(row['state'] in ('T','t','Z') for row in states):break
+                if time.monotonic()>until:raise RuntimeError('Initial worker session did not quiesce')
+                time.sleep(.005)
+            events.append({'at_monotonic':time.monotonic(),'action':'freeze','worker_identity':session.root,'members':states})
+        atomic_json(job/'guardian-ready.json',{'at':utcnow(),'worker_identity':session.root})
+        while child.poll() is None:
+            now=time.monotonic()
+            if stop or time.time()>deadline-15:reason='service_stop_or_deadline';break
+            if ticket['audit_profile']=='guardian_fault' and (job/'payload-started.json').exists() and now-began>1:
+                raise RuntimeError('Injected guardian failure after arming')
+            pulse=job/'control-heartbeat.json'
+            if not pulse.exists() or time.time()-pulse.stat().st_mtime>3:
+                reason='control_heartbeat_lost';break
+            disk=job/'disk-refusal.json'
+            if disk.exists():reason='disk_admission_refused';break
+            if now-last_disk>=1:admit(root,0);last_disk=now
+            sample=session.sample();samples.append(sample)
+            if len(samples)>256:samples.pop(0)
+            decision=budget.observe(now,sample['read_bytes'],sample['write_bytes'])
+            if decision['action']=='stop':reason=decision['reason'];break
+            if decision['action']=='freeze':
+                session.signal(signal.SIGSTOP);frozen=True
+                until=time.monotonic()+.4
+                while True:
+                    states=[process_record(row['pid']) for row in sample['members']]
+                    if all(row['state'] in ('T','t','Z') for row in states):break
+                    if time.monotonic()>until:raise RuntimeError('Worker group did not quiesce after SIGSTOP')
+                    time.sleep(.005)
+                events.append({'at_monotonic':now,'action':'freeze','worker_identity':session.root,'members':states})
+            elif decision['action']=='thaw':
+                session.signal(signal.SIGCONT);frozen=False
+                events.append({'at_monotonic':now,'action':'thaw','worker_identity':session.root})
+            exit_ready=job/'payload-exit-ready.json'
+            if (ticket['audit_profile']=='normal_completion' and exit_ready.exists() and not frozen
+                    and min(budget.tokens)>=0 and not (job/'guardian-exit-ack.json').exists()):
+                ready=read_json(exit_ready)
+                if ready.get('pid')!=session.root['pid'] or ready.get('run_id')!=ticket['run_id']:
+                    raise RuntimeError('Completion barrier identity differs')
+                atomic_json(job/'guardian-exit-ack.json',{'at':utcnow(),'worker_identity':session.root,'final_io':sample})
+            if now-last_report>.5:
+                atomic_json(job/'guardian-progress.json',{'at':utcnow(),'io':sample,'frozen':frozen,'event_count':len(events)})
+                last_report=now
+            time.sleep(.02)
+        if (reason is None and ticket['audit_profile']=='normal_completion' and child.returncode==0
+                and (job/'guardian-exit-ack.json').exists()):
+            remaining=[int(v) for v in (cg/'cgroup.procs').read_text().split() if int(v)!=os.getpid()]
+            if remaining:raise RuntimeError('Unexpected descendants after successful payload exit')
+            reason='payload_completed_after_exit_barrier';success=True
+        if reason is None:reason='payload_exited_before_expected_fault'
+    except Exception as exc:
+        reason='guardian_failure:'+type(exc).__name__+':'+str(exc)
+    finally:
+        atomic_json(job/'guardian-result.json',{'at':utcnow(),'reason':reason,'worker_identity':session.root if session else None,
+                    'events':events,'recent_samples':samples,'kernel':kernel,'profile':profile,
+                    'seconds':time.monotonic()-began,'guardian_pid':os.getpid(),'clean_completion':success})
+        if child and child.poll() is None:
+            if frozen and session:
+                try:session.signal(signal.SIGCONT)
+                except (OSError,RuntimeError):pass
+            current=process_record(child.pid)
+            if session and any(current[k]!=session.root[k] for k in ['pid','uid','start_ticks','session']):
+                raise RuntimeError('Refusing cleanup of changed worker')
+            child.terminate()
+            try:child.wait(timeout=2)
+            except subprocess.TimeoutExpired:child.kill();child.wait(timeout=2)
+    if success:return
+    # Nonzero is intentional on faults: KillMode closes any descendants.
+    raise RuntimeError('Resource audit ended: '+str(reason))
+
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('--ticket',required=True);run(p.parse_args().ticket)

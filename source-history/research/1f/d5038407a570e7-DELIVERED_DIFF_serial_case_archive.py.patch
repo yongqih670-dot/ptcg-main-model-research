@@ -1,0 +1,35 @@
+--- v23/serial_case_archive.py
++++ v24/serial_case_archive.py
+@@ -6,6 +6,8 @@
+ from accounting import available
+ from archive_protocol import plan,complete,validate_rows,digest
+ from bounded_cpu_client import verify_original,proof_size
++from control_originals import verify_catalog_original
++from control_lifecycle import cleanup_call
+ from range_sink import RangeSink
+ from session import Session,SessionError,retryable_preauth
+ SSH=['ssh','-v','-T','-i',r'C:/Users/project_user\.ssh\project_key','-p','22022','-o','IdentitiesOnly=yes','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=5','project_user@192.0.2.1']
+@@ -137,7 +139,7 @@
+             for row in rows:
+                 h=row['sha256']
+                 if h not in self.index or proof_size(self.index[h])!=row['bytes']:raise ValueError('Missing exact original')
+-                if h not in self.verified:verify_original(self.index[h],h);self.verified.add(h)
++                if h not in self.verified:verify_catalog_original(self.index[h],row);self.verified.add(h)
+             final=self.request('final-census',{'action':'census','work_bytes_upper':0})
+             self.close_session()
+             for result in results:result['all_exact_local_bytes_verified']=True
+@@ -151,9 +153,11 @@
+             if self.session is not None and not self.session.finished:
+                 try:self.session.fail(primary or RuntimeError('Incomplete session lifecycle'))
+                 except SessionError as e:cleanup.append(e.report)
+-            try:self.sink.close_partial()
+-            except BaseException as error:cleanup.append({'sink_cleanup':str(error)})
++            cleanup_call(cleanup,'sink_close',self.sink.close_partial)
+             elapsed=time.monotonic()-self.start+self.extra_fee
+             save(self.folder/'CPU_ARCHIVE_COST.json',{'aggregation_id':self.case+'-originals','kind':'CPU','charged_seconds':elapsed,'status':status,'terminal_proven':self.terminal,'all_CPU_sessions_requests_backoffs_included_once':True,'sessions':len(self.sessions),'requests':self.requests,'cleanup':cleanup,'science_credit':0})
+-            if self.terminal and read(self.lock)==self.owner:self.lock.unlink()
++            def release_lock():
++                if self.terminal and read(self.lock)==self.owner:self.lock.unlink()
++            cleanup_call(cleanup,'lock_release',release_lock)
++            if cleanup and primary is None:raise RuntimeError('Archive cleanup failed: '+str(cleanup))
+             if elapsed>2100 and primary is None:raise TimeoutError('Original2100s case archive exceeded')

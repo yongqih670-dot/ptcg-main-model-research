@@ -1,0 +1,619 @@
+{
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v2/AddLog.h": {
+  "edits": [
+   [
+    33,
+    33,
+    [
+     "\tif (proofEnabled) proofTurnEnded = true;"
+    ]
+   ],
+   [
+    59,
+    60,
+    [
+     "\t\tlog.add(state.getCard(ref, ProofRead::Metadata).cardId);"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "8c125f9e56eb0c629ea9f430b1ded8dc988fa19d45eae48b84ff674ae8aef5a0",
+  "to_sha256_lf": "6ac22f0ec68c478f5f5f646a779f130a19225dbb5083fca1e6e3f9ec4b2ed252"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v2/CardMove.h": {
+  "edits": [
+   [
+    111,
+    112,
+    [
+     "\tint moveCounter = state.getCard(ref, ProofRead::Metadata).moveCounter;"
+    ]
+   ],
+   [
+    130,
+    131,
+    [
+     "\t\t\tconst Card& card = state.getCard(ref, ProofRead::Metadata);"
+    ]
+   ],
+   [
+    264,
+    264,
+    [
+     "\t\tProofRandom();"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "9a40340c12cb7c5bb6b5adc347eb42e001964961abf717fec2b8cc7168a87dcb",
+  "to_sha256_lf": "23dd6e78c08c8b0a1566488b0eb920036591b95e9e80e124681d73265b09585a"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v2/EffectInstant.h": {
+  "edits": [
+   [
+    617,
+    617,
+    [
+     "\t\t\tProofRandom();"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "3b707336e8203c9f30cb9f94a5ef05ae89c66ccd2b5b2a4adbd6808db20f6eeb",
+  "to_sha256_lf": "50c974b87db8c55c98005377b3503570c7bbe56c1472d2548c2e45f2b5d3e10f"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v2/EffectProc.h": {
+  "edits": [
+   [
+    169,
+    170,
+    [
+     "\t\t\tstate.getCard(ref, ProofRead::Metadata).continualState = {};"
+    ]
+   ],
+   [
+    216,
+    217,
+    [
+     "\t\t\tif (!ProofProjectHiddenHand(ref.cardIndex)) func(ref);"
+    ]
+   ],
+   [
+    696,
+    696,
+    [
+     "\t\t\tProofRandom();"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "e17e84667a0bf81aeccba62f9ce52cdf22d90ca5ce41bb8febadf21396098cd1",
+  "to_sha256_lf": "03ead1f3eac7a94eea9328ca6574d3ac47e53d642917f066fabb93bced96dac1"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v2/GameProc.h": {
+  "edits": [
+   [
+    828,
+    828,
+    [
+     "\t\tif (ProofProjectHiddenHand(ref.cardIndex)) continue;"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "7127fae8d421322c163e08b8766c11761d57893d3321d8cbaa0bad006b7e67c1",
+  "to_sha256_lf": "9b92a9134fbd2738d7d89f914fdee28b03556da5685b6b5473ab835b8ee551e8"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v2/Search.h": {
+  "edits": [
+   [
+    113,
+    113,
+    [
+     "\t\t\t\t\t\tcard.reverse = area == AreaType::Prize;"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "1e87c1961bb3c8a9cc8ecec637d2439f11d4d80a7c8f4a1694f6c5488f00e2fe",
+  "to_sha256_lf": "4644ef5581b70bc9fccf4f935d5ccebc39b18e561523afd3ec160e7c97e58111"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v2/SelectProc.h": {
+  "edits": [
+   [
+    59,
+    59,
+    [
+     "\t\tProofRandom();"
+    ]
+   ],
+   [
+    134,
+    135,
+    [
+     "\t\t\tProofRandom();",
+     "\t\tauto r = (state.game->config.deviceRand ? std::random_device()() : state.game->rng());"
+    ]
+   ],
+   [
+    420,
+    421,
+    [
+     "\t\tconst Card& card = state.getCard(ref.card, ProofRead::OwnPrizeWithoutLuckyBonus);"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "dbce879244a787681d801a359fd48c259e52e37b08ed7a0719e4a60769bfe643",
+  "to_sha256_lf": "7b288bdc58dee5643129e97be4b888a77a87b8e58dc2bbbc4a6c1f079d1c98a7"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v2/State.h": {
+  "edits": [
+   [
+    7,
+    7,
+    [
+     "#include \"PublicProofAudit.h\""
+    ]
+   ],
+   [
+    673,
+    674,
+    [
+     "\t\tref.moveCounter = getCard(card, ProofRead::Metadata).moveCounter;"
+    ]
+   ],
+   [
+    682,
+    683,
+    [
+     "\tCard& getCard(CardRef ref, ProofRead mode = ProofRead::Identity, std::source_location location = std::source_location::current()) {"
+    ]
+   ],
+   [
+    684,
+    684,
+    [
+     "\t\tProofCheck(ref.cardIndex, mode, location);"
+    ]
+   ],
+   [
+    686,
+    687,
+    [
+     "\tconst Card& getCard(CardRef ref, ProofRead mode = ProofRead::Identity, std::source_location location = std::source_location::current()) const {"
+    ]
+   ],
+   [
+    688,
+    688,
+    [
+     "\t\tProofCheck(ref.cardIndex, mode, location);"
+    ]
+   ],
+   [
+    726,
+    727,
+    [
+     "\t\tCard& card = getCard(ref, ProofRead::Metadata);"
+    ]
+   ],
+   [
+    835,
+    836,
+    [
+     "\t\tconst Card& card = getCard(ref, ProofRead::Metadata);"
+    ]
+   ],
+   [
+    842,
+    843,
+    [
+     "\t\tconst Card& card = getCard(ref.card, ProofRead::Metadata);"
+    ]
+   ],
+   [
+    998,
+    999,
+    [
+     "\t\tconst Card& card = getCard(ref, ProofRead::Metadata);"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "88393cb53048832ad36b164bb7b3e37dfbf5c84b5ec5a4f3d30efda37ee38ca4",
+  "to_sha256_lf": "5dd36c5c48e2c11a6ba0bb8c5cae7207575c59050a8757380736afbda606434b"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v3/AddLog.h": {
+  "edits": [
+   [
+    33,
+    33,
+    [
+     "\tif (proofEnabled) proofTurnEnded = true;"
+    ]
+   ],
+   [
+    59,
+    60,
+    [
+     "\t\tlog.add(state.getCard(ref, ProofRead::Metadata).cardId);"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "8c125f9e56eb0c629ea9f430b1ded8dc988fa19d45eae48b84ff674ae8aef5a0",
+  "to_sha256_lf": "6ac22f0ec68c478f5f5f646a779f130a19225dbb5083fca1e6e3f9ec4b2ed252"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v3/CardMove.h": {
+  "edits": [
+   [
+    111,
+    112,
+    [
+     "\tint moveCounter = state.getCard(ref, ProofRead::Metadata).moveCounter;"
+    ]
+   ],
+   [
+    130,
+    131,
+    [
+     "\t\t\tconst Card& card = state.getCard(ref, ProofRead::Metadata);"
+    ]
+   ],
+   [
+    264,
+    264,
+    [
+     "\t\tProofRandom();"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "9a40340c12cb7c5bb6b5adc347eb42e001964961abf717fec2b8cc7168a87dcb",
+  "to_sha256_lf": "23dd6e78c08c8b0a1566488b0eb920036591b95e9e80e124681d73265b09585a"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v3/EffectInstant.h": {
+  "edits": [
+   [
+    617,
+    617,
+    [
+     "\t\t\tProofRandom();"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "3b707336e8203c9f30cb9f94a5ef05ae89c66ccd2b5b2a4adbd6808db20f6eeb",
+  "to_sha256_lf": "50c974b87db8c55c98005377b3503570c7bbe56c1472d2548c2e45f2b5d3e10f"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v3/EffectProc.h": {
+  "edits": [
+   [
+    169,
+    170,
+    [
+     "\t\t\tstate.getCard(ref, ProofRead::Metadata).continualState = {};"
+    ]
+   ],
+   [
+    216,
+    217,
+    [
+     "\t\t\tif (!ProofProjectHiddenHand(ref.cardIndex)) func(ref);"
+    ]
+   ],
+   [
+    696,
+    696,
+    [
+     "\t\t\tProofRandom();"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "e17e84667a0bf81aeccba62f9ce52cdf22d90ca5ce41bb8febadf21396098cd1",
+  "to_sha256_lf": "03ead1f3eac7a94eea9328ca6574d3ac47e53d642917f066fabb93bced96dac1"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v3/GameProc.h": {
+  "edits": [
+   [
+    828,
+    828,
+    [
+     "\t\tif (ProofProjectHiddenHand(ref.cardIndex)) continue;"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "7127fae8d421322c163e08b8766c11761d57893d3321d8cbaa0bad006b7e67c1",
+  "to_sha256_lf": "9b92a9134fbd2738d7d89f914fdee28b03556da5685b6b5473ab835b8ee551e8"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v3/SatisfyCondition.h": {
+  "edits": [
+   [
+    63,
+    64,
+    [
+     "\t\t\tconst Card& card = state.getCard(ref.card, ProofRead::Metadata);"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "26ebfda4073a41bebe93ade432f79eaaef4f93299a132b8bb5f407870923629d",
+  "to_sha256_lf": "4ca5fd2ce5f1ee2d85d4ff85e96d1e25affd0cf3857dd2ba9c4712e940ab893e"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v3/Search.h": {
+  "edits": [
+   [
+    113,
+    113,
+    [
+     "\t\t\t\t\t\tcard.reverse = area == AreaType::Prize;"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "1e87c1961bb3c8a9cc8ecec637d2439f11d4d80a7c8f4a1694f6c5488f00e2fe",
+  "to_sha256_lf": "4644ef5581b70bc9fccf4f935d5ccebc39b18e561523afd3ec160e7c97e58111"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v3/SelectProc.h": {
+  "edits": [
+   [
+    59,
+    59,
+    [
+     "\t\tProofRandom();"
+    ]
+   ],
+   [
+    134,
+    135,
+    [
+     "\t\t\tProofRandom();",
+     "\t\tauto r = (state.game->config.deviceRand ? std::random_device()() : state.game->rng());"
+    ]
+   ],
+   [
+    420,
+    421,
+    [
+     "\t\tconst Card& card = state.getCard(ref.card, ProofRead::OwnPrizeWithoutLuckyBonus);"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "dbce879244a787681d801a359fd48c259e52e37b08ed7a0719e4a60769bfe643",
+  "to_sha256_lf": "7b288bdc58dee5643129e97be4b888a77a87b8e58dc2bbbc4a6c1f079d1c98a7"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native-v3/State.h": {
+  "edits": [
+   [
+    7,
+    7,
+    [
+     "#include \"PublicProofAudit.h\""
+    ]
+   ],
+   [
+    673,
+    674,
+    [
+     "\t\tref.moveCounter = getCard(card, ProofRead::Metadata).moveCounter;"
+    ]
+   ],
+   [
+    682,
+    683,
+    [
+     "\tCard& getCard(CardRef ref, ProofRead mode = ProofRead::Identity, std::source_location location = std::source_location::current()) {"
+    ]
+   ],
+   [
+    684,
+    684,
+    [
+     "\t\tProofCheck(ref.cardIndex, mode, location);"
+    ]
+   ],
+   [
+    686,
+    687,
+    [
+     "\tconst Card& getCard(CardRef ref, ProofRead mode = ProofRead::Identity, std::source_location location = std::source_location::current()) const {"
+    ]
+   ],
+   [
+    688,
+    688,
+    [
+     "\t\tProofCheck(ref.cardIndex, mode, location);"
+    ]
+   ],
+   [
+    726,
+    727,
+    [
+     "\t\tCard& card = getCard(ref, ProofRead::Metadata);"
+    ]
+   ],
+   [
+    835,
+    836,
+    [
+     "\t\tconst Card& card = getCard(ref, ProofRead::Metadata);"
+    ]
+   ],
+   [
+    842,
+    843,
+    [
+     "\t\tconst Card& card = getCard(ref.card, ProofRead::Metadata);"
+    ]
+   ],
+   [
+    998,
+    999,
+    [
+     "\t\tconst Card& card = getCard(ref, ProofRead::Metadata);"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "88393cb53048832ad36b164bb7b3e37dfbf5c84b5ec5a4f3d30efda37ee38ca4",
+  "to_sha256_lf": "5dd36c5c48e2c11a6ba0bb8c5cae7207575c59050a8757380736afbda606434b"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native/AddLog.h": {
+  "edits": [
+   [
+    59,
+    60,
+    [
+     "\t\tlog.add(state.getCard(ref, ProofRead::Metadata).cardId);"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "8c125f9e56eb0c629ea9f430b1ded8dc988fa19d45eae48b84ff674ae8aef5a0",
+  "to_sha256_lf": "4b37aef35ae2f38d7d1cbe0900c6a48a9dec6c6e06a9cee974fed8adf50f321f"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native/CardMove.h": {
+  "edits": [
+   [
+    111,
+    112,
+    [
+     "\tint moveCounter = state.getCard(ref, ProofRead::Metadata).moveCounter;"
+    ]
+   ],
+   [
+    130,
+    131,
+    [
+     "\t\t\tconst Card& card = state.getCard(ref, ProofRead::Metadata);"
+    ]
+   ],
+   [
+    264,
+    264,
+    [
+     "\t\tProofRandom();"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "9a40340c12cb7c5bb6b5adc347eb42e001964961abf717fec2b8cc7168a87dcb",
+  "to_sha256_lf": "23dd6e78c08c8b0a1566488b0eb920036591b95e9e80e124681d73265b09585a"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native/EffectInstant.h": {
+  "edits": [
+   [
+    617,
+    617,
+    [
+     "\t\t\tProofRandom();"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "3b707336e8203c9f30cb9f94a5ef05ae89c66ccd2b5b2a4adbd6808db20f6eeb",
+  "to_sha256_lf": "50c974b87db8c55c98005377b3503570c7bbe56c1472d2548c2e45f2b5d3e10f"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native/EffectProc.h": {
+  "edits": [
+   [
+    696,
+    696,
+    [
+     "\t\t\tProofRandom();"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "e17e84667a0bf81aeccba62f9ce52cdf22d90ca5ce41bb8febadf21396098cd1",
+  "to_sha256_lf": "88e16578907a4011ff3f97d0f843bd6f9de3797652461dabc1c602ca4e217378"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native/SelectProc.h": {
+  "edits": [
+   [
+    59,
+    59,
+    [
+     "\t\tProofRandom();"
+    ]
+   ],
+   [
+    134,
+    135,
+    [
+     "\t\t\tProofRandom();",
+     "\t\tauto r = (state.game->config.deviceRand ? std::random_device()() : state.game->rng());"
+    ]
+   ],
+   [
+    420,
+    421,
+    [
+     "\t\tconst Card& card = state.getCard(ref.card, ProofRead::OwnPrizeWithoutLuckyBonus);"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "dbce879244a787681d801a359fd48c259e52e37b08ed7a0719e4a60769bfe643",
+  "to_sha256_lf": "7b288bdc58dee5643129e97be4b888a77a87b8e58dc2bbbc4a6c1f079d1c98a7"
+ },
+ "research/autonomy/activations/PB2-D-missed-lethal-20261208/native/State.h": {
+  "edits": [
+   [
+    7,
+    7,
+    [
+     "#include \"PublicProofAudit.h\""
+    ]
+   ],
+   [
+    673,
+    674,
+    [
+     "\t\tref.moveCounter = getCard(card, ProofRead::Metadata).moveCounter;"
+    ]
+   ],
+   [
+    682,
+    683,
+    [
+     "\tCard& getCard(CardRef ref, ProofRead mode = ProofRead::Identity, std::source_location location = std::source_location::current()) {"
+    ]
+   ],
+   [
+    684,
+    684,
+    [
+     "\t\tProofCheck(ref.cardIndex, mode, location);"
+    ]
+   ],
+   [
+    686,
+    687,
+    [
+     "\tconst Card& getCard(CardRef ref, ProofRead mode = ProofRead::Identity, std::source_location location = std::source_location::current()) const {"
+    ]
+   ],
+   [
+    688,
+    688,
+    [
+     "\t\tProofCheck(ref.cardIndex, mode, location);"
+    ]
+   ],
+   [
+    726,
+    727,
+    [
+     "\t\tCard& card = getCard(ref, ProofRead::Metadata);"
+    ]
+   ],
+   [
+    835,
+    836,
+    [
+     "\t\tconst Card& card = getCard(ref, ProofRead::Metadata);"
+    ]
+   ],
+   [
+    842,
+    843,
+    [
+     "\t\tconst Card& card = getCard(ref.card, ProofRead::Metadata);"
+    ]
+   ],
+   [
+    998,
+    999,
+    [
+     "\t\tconst Card& card = getCard(ref, ProofRead::Metadata);"
+    ]
+   ]
+  ],
+  "from_sha256_lf": "88393cb53048832ad36b164bb7b3e37dfbf5c84b5ec5a4f3d30efda37ee38ca4",
+  "to_sha256_lf": "5dd36c5c48e2c11a6ba0bb8c5cae7207575c59050a8757380736afbda606434b"
+ }
+}

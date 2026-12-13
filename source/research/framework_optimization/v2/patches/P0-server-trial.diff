@@ -1,0 +1,26 @@
+--- a/ptcg_lab/server_trial.py
++++ b/ptcg_lab/server_trial.py
+@@ -160,7 +160,7 @@
+             or props.get('ExecMainStatus')!='0' or props.get('ControlGroup')!=''):
+         raise RuntimeError('Actual server check/trial failed; inspect archived evidence')
+     if metrics.get('complete') is True:return 'complete'
+-    phases={'checkpointed_for_control','checkpointed_at_soft_deadline','checkpointed_before_update_at_soft_deadline',
++    phases={'checkpointed_archive_backpressure','checkpointed_for_control','checkpointed_at_soft_deadline','checkpointed_before_update_at_soft_deadline',
+             'partial_update_abandoned_at_deadline','partial_update_abandoned_for_control'}
+     progress=metrics.get('last_training_progress',{});cfg=metrics.get('actual_config',{})
+     target=cfg.get('target_decisions')
+@@ -537,7 +537,13 @@
+             atomic_json(output/'reconciliation-needed.json',{'at':utcnow(),'error':type(exc).__name__+': '+str(exc),'no_relaunch':True})
+             if failure is None:failure=exc
+         finally:stream.close()
+-    if failure:raise failure
++    if failure:
++        # Preserve evidence without turning an unreconciled job into success.
++        atomic_json(output/'terminal-reconciliation-failure.json',{
++            'at':utcnow(),'controlled_outcome':'unreconciled',
++            'error':type(failure).__name__+': '+str(failure),
++            'no_relaunch':True,'same_remote_job_requires_reconciliation':True})
++        raise failure
+     if manifest.get('continuous_archive_reuse'):
+         atomic_json(output/'archive-transfer-measurement.json',stream.measurement)
+         if stream.measurement['archive_chunk_requests']!=0:raise ValueError('Verified complete originals must be reused without retransmission')

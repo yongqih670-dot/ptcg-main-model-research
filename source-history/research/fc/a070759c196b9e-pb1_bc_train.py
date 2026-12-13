@@ -1,0 +1,224 @@
+"""Bounded supervised full-game updates with native two-point recovery."""
+import argparse
+import os
+from pathlib import Path
+import random
+import time
+import numpy as np
+import torch
+from .io import atomic_json, read_json, sha256, utcnow
+from .tr17_rl_core import load_full_actor, optimizer_for, restore_rng, rng_state
+from .tensor_io import atomic_torch_save
+from .framework_v2_training import NativeCheckpoints, semantic_digest, ensure_two_points
+from .training_checkpoint import load_training_checkpoint
+from .rl_resume import resume_journal
+from .training_control import TrainingControl, ControlledTrainingStop
+from .pb1_framework import admitted_switches, storage_ceiling
+from .pb1_outbox import PB1Outbox
+from .pb1_prepare import validate_training
+from .pb1_dataset import load_index
+from .pb1_bc_data import load_teacher_game
+from .pb1_bc_objective import supervised_step
+from .pb1_bc_checks import audit_batch
+from . import pb1_bc_cursor as cursor
+
+
+def run(config, output):
+    from .cooperative_shutdown import CooperativeShutdown
+    shutdown = CooperativeShutdown()
+    output = Path(output).resolve()
+    if os.name != 'posix' or os.environ.get('PTCG_JOB_RUN_ID') != output.name:
+        raise ValueError('Supervised updates require the controlled private Linux server worker')
+    validate_training(config, 'BC')
+    if torch.cuda.device_count() != 1:
+        raise ValueError('PB1 BC must expose exactly the selected authorized GPU')
+    switches = admitted_switches(config, output)
+    epoch = int(os.environ['PTCG_JOB_LEASE_EPOCH'])
+    deadline = float(os.environ['PTCG_JOB_DEADLINE_UNIX'])
+    root = Path(config['project_path'])
+    started = time.monotonic()
+    progress_state = {}
+
+    def progress(stage, **extra):
+        progress_state.update(at=utcnow(), stage=stage, learning_role='BC',
+                              unique_PPO_trained_decisions=0, pending_decisions=0, **extra)
+        atomic_json(output / 'progress.json', progress_state)
+
+    control = TrainingControl(output, output.name, epoch, deadline, progress, optimizations=switches)
+    control.wait(90)
+    torch.set_num_threads(2)
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.manual_seed(config['seed'])
+    np.random.seed(config['seed'])
+    random.seed(config['seed'])
+    model, features, inheritance = load_full_actor(output / 'control' / config['bundle_path'],
+        config['parent_model_sha256'], 'cuda', reset_value=False, model_extensions=config['model_extensions'],
+        device_guard=lambda: control.wait(90))
+    settings = config['bc']
+    if settings.get('epochs') != 1 or settings.get('max_grad_norm') != .5:
+        raise ValueError('This BC cursor admits one fixed pass and the inherited gradient clip')
+    optimizer = optimizer_for(model, settings['actor_learning_rate'], settings['value_head_learning_rate'])
+    backend = NativeCheckpoints(output, epoch, config['framework_v2_checkpoint_cadence'], capacity_root=root,
+        hard_bytes=storage_ceiling(read_json(output / 'ticket.json')), retained_bytes=config.get('readonly_retained_bytes', 0),
+        optimizations=switches)
+    archive_spec = config['archive_restore']
+    if (output / 'recovery-v2.json').exists():
+        saved, point = backend.restore()
+        loaded = {'saved': saved, 'archive_spec': archive_spec, 'digest': None}
+    else:
+        loaded = load_training_checkpoint(output, archive_spec, epoch)
+        saved = loaded['saved']
+    if (saved is None or saved.get('PB1_arm') != 'BC' or saved['version'] or saved['updates']
+            or saved['trained_decisions'] or saved.get('unique_PPO_trained_decisions', 0) or saved.get('partial_ppo')):
+        raise ValueError('BC must retain a separate optimizer/cursor with zero PPO update history')
+    model.load_state_dict(saved['model'], strict=True)
+    optimizer.load_state_dict(saved['optimizer'])
+    restore_rng(saved['rng'])
+    if saved.get('GPU_rng_initialized_from_frozen_seed_on_first_admitted_GPU_start'):
+        if not config['PB1_initial_CPU_fork'] or saved.get('model_state_revision', 0):
+            raise ValueError('Only the original zero-update BC origin initializes its new CUDA stream')
+        torch.cuda.manual_seed_all(config['seed'])
+        saved['rng'] = rng_state()
+    for actual, expected in [(model.state_dict(), saved['model']), (optimizer.state_dict(), saved['optimizer']), (rng_state(), saved['rng'])]:
+        if semantic_digest(actual) != semantic_digest(expected):
+            raise ValueError('BC latest complete model/Adam/all RNG restore differs')
+    atomic_json(output / 'latest-exact-GPU-restore.json', {'at': utcnow(), 'complete': True,
+        'learning_role': 'BC', 'model_optimizer_all_RNG_exact': True, 'PPO_effective_unique_credit': 0,
+        'source_run_id': config['segment_source_run_id'], 'model_revision': saved.get('model_state_revision', 0),
+        'optimizer_steps_executed': 0})
+    if saved.get('staged_v2_reference_map'):
+        for ref in saved['staged_v2_reference_map'].values():
+            backend.objects.evidence.verify(ref, fresh=True)
+        backend.bridge.reference_map = dict(saved['staged_v2_reference_map'])
+    resume = resume_journal(output, saved, archive_spec, loaded['digest'])
+    if resume['decisions'] or resume['shards']:
+        raise ValueError('PPO rollouts/pending cannot enter a supervised data cursor')
+    archive_state = resume['archive_state']
+    index = load_index(output / 'control', config['supervised_dataset_manifest'])
+    groups = index['train_groups']
+    state = saved.get('supervised_state') or cursor.begin(groups, config['seed'], settings['target_nonforced_per_batch'])
+    cursor.validate(state, groups)
+    revision = saved.get('model_state_revision', 0)
+    starting_revision = revision
+    if revision != state['positive_optimizer_steps']:
+        raise ValueError('Supervised positive optimizer revision differs from its exact input cursor')
+    stop_at = config['BC_stop_after_training_BO3']
+    if type(stop_at) is not int or not state['group_offset'] <= stop_at <= len(groups):
+        raise ValueError('A fixed BC pilot/final endpoint cannot discard or extend its source input')
+    league = saved.get('league') or {'role': 'supervised_only', 'weights': config['league']['weights'],
+                                   'snapshots': [], 'fixed_training_results': {}}
+    atomic_json(output / 'league.json', league)
+    outbox = PB1Outbox(output, output.name, epoch, optimizations=switches, hash_evidence=backend.objects.evidence)
+    operation_bound = config['BC_profiled_maximum_batch_seconds']
+    if type(operation_bound) not in (int, float) or not 0 < operation_bound <= 600:
+        raise ValueError('A full BC batch needs a measured bound within the reliable checkpoint window')
+    reserve, recovery, checkpoint_seconds = 60., None, 0.
+
+    def save(publish=True):
+        nonlocal recovery, checkpoint_seconds, reserve
+        began = time.monotonic()
+        value = {key: saved[key] for key in ('PB1_role', 'PB1_arm', 'parent_lineage_effective_unique',
+            'parent_lineage_model_revision', 'parent_full_state_audit', 'optimizer_initialization',
+            'model_extensions', 'model_schema', 'decision_namespace', 'new_sampling_seed',
+            'original_parent_Adam_preserved_in_archive_not_used_by_new_stage') if key in saved}
+        value.update(model=model.state_dict(), optimizer=optimizer.state_dict(), rng=rng_state(),
+            cpu_sampler_rng=saved.get('cpu_sampler_rng'), version=0, trained_decisions=0, next_series_id=0,
+            updates=[], unique_PPO_trained_decisions=0, partial_ppo=None, inherited_pending_remaining=0,
+            archive_state=archive_state, archive_origin_prefix_sha256=archive_spec['prefix_sha256'],
+            supervised_state=state, supervised_dataset_manifest=config['supervised_dataset_manifest'],
+            GPU_rng_initialized_from_frozen_seed_on_first_admitted_GPU_start=False, PPO_effective_unique_credit_from_BC=0)
+        recovery = backend.save(value, archive_spec, league, model_revision=revision)
+        checkpoint_seconds = time.monotonic() - began
+        reserve = max(60., min(300., checkpoint_seconds*2 + 30))
+        if publish:
+            outbox.queue_recovery(recovery, keepalive=keepalive)
+        return recovery
+
+    def keepalive(next_seconds):
+        if backend.cadence.decision(next_seconds, reserve) == 'operation_exceeds_safe_window':
+            raise ValueError('One BC archive object cannot fit the unchanged checkpoint window')
+        if backend.cadence.must_checkpoint(next_seconds, reserve):
+            return save(publish=False)
+        return None
+
+    def finish(stage, complete):
+        save()
+        ensure_two_points(backend, save)
+        progress(stage, BC_complete_training_BO3=state['complete_training_BO3'],
+                 BC_complete_actor_games=state['complete_actor_games'], model_state_revision=revision)
+        result = {'at': utcnow(), 'complete': complete, 'training_only': True, 'learning_role': 'BC',
+            'engineering_only': config['PB1_native_acceptance'], 'BC_checkpoint_complete': True,
+            'BC_stage_endpoint_reached': state['group_offset'] == stop_at and not state['game_offset'],
+            'BC_finished_full_frozen_pass': state['finished'], 'complete_training_BO3': state['complete_training_BO3'],
+            'complete_actor_games': state['complete_actor_games'], 'nonforced_exposures': state['nonforced_exposures'],
+            'positive_supervised_optimizer_steps': revision, 'PPO_effective_unique_credit': 0,
+            'unique_PPO_trained_decisions': 0, 'new_unique_PPO_trained_decisions': 0,
+            'inheritance': inheritance, 'wall_seconds_this_attempt': time.monotonic()-started,
+            'last_checkpoint_seconds': checkpoint_seconds, 'promotion_eligible': False}
+        if complete or result['BC_stage_endpoint_reached']:
+            atomic_torch_save(output / 'model.pt', {key: value.detach().cpu() for key, value in model.state_dict().items()}, replace=False)
+            outbox.queue('model.pt', sha256(output / 'model.pt'))
+            result['model_sha256'] = sha256(output / 'model.pt')
+            result['model_export_role'] = 'full_fixed_BC_endpoint' if state['finished'] else 'sealed_pilot_for_registered_development_evaluation'
+        atomic_json(output / 'metrics.json', result)
+        return result
+
+    try:
+        save()
+        ensure_two_points(backend, save)
+        while True:
+            shutdown.check()
+            if state['group_offset'] == stop_at and state['game_offset'] == 0:
+                return finish('BC_final_endpoint_sealed' if state['finished'] else 'BC_pilot_endpoint_sealed', state['finished'])
+            if time.time() > deadline - max(600, reserve + operation_bound):
+                return finish('BC_checkpointed_at_soft_deadline', False)
+            control.wait(max(90, operation_bound + reserve))
+            if backend.cadence.must_checkpoint(operation_bound, reserve):
+                save()
+            paused, pending = outbox.backpressured(config['online_archive']['maximum_pending_bytes'])
+            if paused:
+                return finish('BC_checkpointed_archive_backpressure', False)
+            chosen = cursor.next_batch(state, groups, stop_at)
+            if chosen is None:
+                return finish('BC_final_endpoint_sealed' if state['finished'] else 'BC_pilot_endpoint_sealed', state['finished'])
+            games = []
+            for position in chosen['games']:
+                game = groups[position['group_index']]['games'][position['game_index']]
+                arrays = game['arrays']
+                games.append(load_teacher_game(output / 'control' / arrays['path'], game['metadata'], learner_revision=revision,
+                    expected_sha256=arrays['sha256'], expected_logical_sha256=arrays['logical_array_sha256']))
+            began = time.monotonic()
+            audit_batch(model, games, features.b.STOP, output / 'BC-parity' / f'{revision:06d}', revision)
+            metrics = supervised_step(model, optimizer, games, features.b.STOP, max_grad_norm=.5)
+            cursor.acknowledge(state, groups, chosen, metrics)
+            revision += 1
+            operation_seconds = time.monotonic() - began
+            progress('BC_optimizer_committed_in_memory', BC_complete_training_BO3=state['complete_training_BO3'],
+                     model_state_revision=revision, last_batch_seconds=operation_seconds, **metrics)
+            if revision == starting_revision + 1 or backend.cadence.must_checkpoint(operation_bound, reserve):
+                save()
+            if operation_seconds > operation_bound:
+                save()
+                raise RuntimeError('Measured complete BC batch exceeded its frozen profiled bound')
+            if config['PB1_native_acceptance']:
+                from .pb1_gpu_checks import audit_bptt
+                from .pb1_bc_repeatability import capture
+                audit_bptt(model, [d for game in games for d in game], features, output)
+                capture(model, optimizer, state, groups, features, config, output, backend, outbox)
+                return finish('BC_disposable_positive_cut_sealed', True)
+    except ControlledTrainingStop:
+        return finish('BC_checkpointed_for_control', False)
+    finally:
+        backend.close()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--config', required=True)
+    parser.add_argument('--output', required=True)
+    args = parser.parse_args()
+    run(read_json(args.config), args.output)
+
+
+if __name__ == '__main__':
+    main()

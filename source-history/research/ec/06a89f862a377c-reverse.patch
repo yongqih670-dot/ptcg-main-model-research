@@ -1,0 +1,417 @@
+--- a/ptcg_lab/framework_v2_training.py
++++ b/ptcg_lab/framework_v2_training.py
+@@ -129,8 +129,7 @@
+         started = time.monotonic()
+         if not self.optimizations['capacity_transaction'] or self.write_admission is None or time.monotonic()-self.capacity.at>=self.capacity.interval:self.capacity.reconcile()
+         else:self.capacity.check()
+-        candidate_pending = pending_digests(value['archive_state']) if getattr(self,'_candidate_reference_plan',False) else None
+-        required = dict(candidate_pending) if candidate_pending is not None else pending_digests(value['archive_state'])
++        required = pending_digests(value['archive_state'])
+         required[archive_spec['prefix_path']] = archive_spec['prefix_sha256']
+         for row in league['snapshots']:
+             required[row['path']] = row['sha256']
+@@ -165,7 +164,7 @@
+         return {'generation':point['generation'], 'cursor':cursor,
+                 'checkpoint':point['model']['object'],
+                 'prefix':self.checked(archive_spec['prefix_path'], archive_spec['prefix_sha256']),
+-                'pending':[self.checked(name, digest) for name,digest in (candidate_pending if candidate_pending is not None else pending_digests(value['archive_state'])).items()],
++                'pending':[self.checked(name, digest) for name,digest in pending_digests(value['archive_state']).items()],
+                 'framework_v2':point,
+                 'archive_references':self.bridge.checkpoints.archive_references()}
+ 
+--- a/ptcg_lab/tr17_action_plan.py
++++ /dev/null
+@@ -1,84 +0,0 @@
+-"""Opt-in bounded reuse of integer gather positions, never tensors or logits.
+-
+-The cache is process local and disposable. Keys contain the complete mapping
+-bytes, shape, dtype, raw candidate count, STOP and model/feature schema. Every
+-lookup observes current bytes. Masked scores and hidden states always come
+-from the current forward pass. The original last-occurrence mapping rule and
+-the exact scalar-gather/stack order are preserved, including overflow STOP.
+-"""
+-from collections import OrderedDict
+-import sys
+-
+-FLAG = 'framework_candidate_action_map_cache'
+-VERSION = 'tr17-action-map-v1'
+-
+-
+-def model_schema(model):
+-    return (VERSION, bool(getattr(model, 'recurrent', False)),
+-            tuple((name, tuple(p.shape), str(p.dtype), str(p.device))
+-                  for name, p in model.named_parameters()))
+-
+-
+-def compile_positions(mapping, n):
+-    indices = {int(t): (i, j) for i, row in enumerate(mapping)
+-               for j, t in enumerate(row) if 0 <= t < n}
+-    if len(indices) != n:
+-        raise ValueError('Missing raw candidate')
+-    return tuple(indices[j] for j in range(n))
+-
+-
+-class ActionPlanCache:
+-    def __init__(self, schema, *, max_entries=256, max_bytes=2**20):
+-        if type(max_entries) is not int or not 0 < max_entries <= 256:
+-            raise ValueError('Bounded entry count required')
+-        if type(max_bytes) is not int or not 0 < max_bytes <= 2**20:
+-            raise ValueError('Bounded cache bytes required')
+-        self.schema = schema
+-        self.max_entries, self.max_bytes = max_entries, max_bytes
+-        self.entries = OrderedDict()
+-        self.bytes = self.hits = self.misses = self.evictions = 0
+-
+-    def check_model(self, model):
+-        if model_schema(model) != self.schema:
+-            self.clear()
+-            raise ValueError('Action cache model schema/device/precision changed; rebuild required')
+-
+-    def clear(self):
+-        self.entries.clear()
+-        self.bytes = 0
+-
+-    def positions(self, mapping, n, stop):
+-        # Unknown array contracts use the original compiler, without reuse.
+-        if getattr(mapping, 'ndim', None) != 2 or mapping.dtype.kind not in 'iu':
+-            return compile_positions(mapping, n)
+-        if mapping.nbytes > self.max_bytes // 2:
+-            return compile_positions(mapping, n)
+-        content = mapping.tobytes(order='C')
+-        key = (mapping.dtype.str, mapping.shape, n, stop, content)
+-        found = self.entries.get(key)
+-        if found is not None:
+-            self.hits += 1
+-            self.entries.move_to_end(key)
+-            return found[0]
+-        positions = compile_positions(mapping, n)
+-        self.misses += 1
+-        # Charge Python containers/ints conservatively, including LRU links.
+-        charge = (sys.getsizeof(content) + sys.getsizeof(key) + sys.getsizeof(positions)
+-                  + sum(sys.getsizeof(p) + 2 * sys.getsizeof(0) for p in positions) + 512)
+-        if charge <= self.max_bytes:
+-            while self.entries and (self.bytes + charge > self.max_bytes or len(self.entries) >= self.max_entries):
+-                _, (_, old_charge) = self.entries.popitem(last=False)
+-                self.bytes -= old_charge
+-                self.evictions += 1
+-            self.entries[key] = (positions, charge)
+-            self.bytes += charge
+-        return positions
+-
+-
+-def configure(model, config):
+-    enabled = config.get(FLAG, False)
+-    if type(enabled) is not bool:
+-        raise ValueError('Candidate action cache flag must be an explicit boolean')
+-    # Derived state is intentionally absent from state_dict/checkpoints.
+-    model._tr17_action_plan_cache = ActionPlanCache(model_schema(model)) if enabled else None
+-    return model._tr17_action_plan_cache
+--- a/ptcg_lab/tr17_candidate_layout.py
++++ /dev/null
+@@ -1,58 +0,0 @@
+-"""Bounded immutable replay METADATA plans. Numerical rows are always live.
+-
+-No rows, hidden states, logits, parameters or gradients are retained in caches.
+-Keys bind complete ordering/identity/selection metadata and array layout;
+-mapping values use their full bytes. Row values/masks are not memoized.
+-"""
+-from collections import OrderedDict
+-import sys
+-
+-IDENTITY=('decision_namespace','series_id','round','learner_seat','policy_version',
+-          'sequence_index','sequence_start','terminal')
+-
+-def signature(decisions):
+-    result=[]
+-    for d in decisions:
+-        steps=[]
+-        for s in d['steps']:
+-            rows=s['rows'];mapping=s['mapping']
+-            steps.append((tuple(rows.shape),rows.dtype.str,tuple(rows.strides),
+-                          tuple(mapping.shape),mapping.dtype.str,mapping.tobytes(),s['n'],s['target']))
+-        result.append((tuple(d.get(k) for k in IDENTITY),tuple(steps)))
+-    return tuple(result)
+-
+-def size(value):
+-    if isinstance(value,tuple):return sys.getsizeof(value)+sum(size(v) for v in value)
+-    return sys.getsizeof(value)
+-
+-class BatchLayouts:
+-    def __init__(self,maximum_bytes=2**20,maximum_entries=16):
+-        if not 0<maximum_bytes<=2**20 or not 0<maximum_entries<=16:raise ValueError('Bounded replay metadata required')
+-        self.maximum_bytes=maximum_bytes;self.maximum_entries=maximum_entries
+-        self.cache=OrderedDict();self.bytes=0;self.builds=0;self.hits=0
+-    def get(self,decisions,recurrent):
+-        from .tr17_policy_extensions import complete_sequences
+-        key=(bool(recurrent),signature(decisions))
+-        found=self.cache.get(key)
+-        if found is not None:self.hits+=1;self.cache.move_to_end(key);return found[0]
+-        groups=tuple(tuple(g) for g in complete_sequences(decisions)) if recurrent else ()
+-        paths=tuple((i,j,len(s['rows'])) for i,d in enumerate(decisions) for j,s in enumerate(d['steps']))
+-        plan=(groups,paths);charge=size(key)+size(plan)+512;self.builds+=1
+-        if charge<=self.maximum_bytes:
+-            while self.cache and (len(self.cache)>=self.maximum_entries or self.bytes+charge>self.maximum_bytes):
+-                _,(_,old)=self.cache.popitem(last=False);self.bytes-=old
+-            self.cache[key]=(plan,charge);self.bytes+=charge
+-        return plan
+-
+-class SequenceEnds:
+-    """One complete group-content key; no permutation/RNG/cursor caching."""
+-    def __init__(self):self.key=None;self.ends=None;self.builds=0;self.hits=0
+-    def get(self,groups):
+-        key=tuple(tuple(g) for g in groups)
+-        if key==self.key:self.hits+=1;return self.ends
+-        # Bound only cached metadata, always preserve original fallback.
+-        ends=frozenset(g[-1] for g in groups)
+-        self.builds+=1
+-        if size(key)+size(tuple(ends))<=2**20:self.key=key;self.ends=ends
+-        else:self.key=self.ends=None
+-        return ends
+--- a/ptcg_lab/tr17_candidate_queue.py
++++ /dev/null
+@@ -1,40 +0,0 @@
+-"""One writer-call index. Fresh source identity/hash/ACK gates stay in queue()."""
+-from collections import deque
+-
+-def fingerprint(row):
+-    return (row['run_id'],row['lease_epoch'],row['sequence'],row['object'],row['sha256'],row['bytes'],tuple(row['file_identity']))
+-
+-class RowIndex:
+-    def __init__(self,rows):
+-        if len(rows)>4096:raise ValueError('Original outbox metadata bound exceeded')
+-        self.rows=rows;self.count=len(rows);self.by_name={};self.lookups=0
+-        for position,row in enumerate(rows):self.by_name.setdefault(row['object'],(row,fingerprint(row),position))
+-    def find(self,name):
+-        if len(self.rows)!=self.count:raise ValueError('Outbox list changed outside indexed writer')
+-        self.lookups+=1;pair=self.by_name.get(name)
+-        if pair is None:return None
+-        row,old,position=pair
+-        if self.rows[position] is not row or fingerprint(row)!=old:raise ValueError('Indexed immutable outbox metadata changed')
+-        return row
+-    def appended(self,row):
+-        if len(self.rows)!=self.count+1 or self.rows[-1] is not row:raise ValueError('Unobserved outbox append')
+-        self.count+=1
+-        if self.count>4096:raise ValueError('Original outbox bound exceeded')
+-        self.by_name.setdefault(row['object'],(row,fingerprint(row),self.count-1))
+-
+-def queue_recovery(outbox,commit,keepalive):
+-    rows=outbox.records();index=RowIndex(rows);todo={};ready=deque();result=[]
+-    def merge(record):
+-        for ref in [*record['archive_references'],record['prefix'],*record['pending']]:
+-            old=todo.get(ref['path'])
+-            if old is not None and old!=ref:raise ValueError('Conflicting immutable archive reference')
+-            if old is None:todo[ref['path']]=ref;ready.append(ref['path'])
+-            if len(todo)>4096:raise ValueError('Original outbox metadata bound exceeded')
+-    merge(commit)
+-    while ready:
+-        name=ready.popleft();ref=todo[name]
+-        if keepalive is not None:
+-            refreshed=keepalive(max(15.,ref['bytes']/(4*2**20)+30.))
+-            if refreshed is not None:merge(refreshed)
+-        result.append(outbox.queue(name,ref['sha256'],_records=rows,_candidate_index=index))
+-    return result
+--- a/ptcg_lab/tr17_candidate_switches.py
++++ /dev/null
+@@ -1,18 +0,0 @@
+-"""Independent forward engineering switches, all off by default."""
+-NAMES=('action_map','replay_layout','sequence_index','outbox_index','checkpoint_reference_plan')
+-def switches(config):
+-    value=config.get('framework_candidate_switches',{})
+-    if not isinstance(value,dict) or set(value)-set(NAMES) or any(type(v) is not bool for v in value.values()):
+-        raise ValueError('Unknown/nonboolean candidate switch')
+-    return {k:value.get(k,False) for k in NAMES}
+-def install_model(model,config):
+-    from .tr17_action_plan import configure,FLAG
+-    from .tr17_candidate_layout import BatchLayouts
+-    flags=switches(config)
+-    old=config.get(FLAG,False)
+-    if type(old) is not bool:raise ValueError('Legacy candidate flag must be boolean')
+-    if FLAG in config and 'action_map' in config.get('framework_candidate_switches',{}) and old!=flags['action_map']:
+-        raise ValueError('Conflicting v1/v2 action-cache flags')
+-    configure(model,{FLAG:old or flags['action_map']})
+-    model._candidate_batch_layouts=BatchLayouts() if flags['replay_layout'] else None
+-    return flags
+--- a/ptcg_lab/tr17_outbox.py
++++ b/ptcg_lab/tr17_outbox.py
+@@ -26,7 +26,7 @@
+    validate_remote(ticket['TR13_runtime_scope'],ticket['mode'],ticket['new_diagnostic_identity'])
+    return (ticket['run_id'],ticket['lease_epoch'])==(self.run_id,self.epoch)
+   return super()._allowed(relative)
+- def queue(self,relative,expected_sha256=None,*,_records=None,_candidate_index=None):
++ def queue(self,relative,expected_sha256=None,*,_records=None):
+   # Only backend's process-local, full-content evidence can avoid a duplicate
+   # read. verify() checks inode/size/mtime/ctime/UID/mode every time and rehashes
+   # changed identities. Remote receive/decompress/ACK checks remain independent.
+@@ -34,9 +34,8 @@
+   if not self._allowed(relative):raise ValueError('Only admitted immutable objects may be queued')
+   path=safe_target(self.root,relative);before=identity(path)
+   rows=self.records() if _records is None else _records
+-  if _candidate_index is not None and _candidate_index.rows is not rows:raise ValueError('Outbox index belongs to a different writer snapshot')
+   if not 0<=before[2]<=128*2**20:raise ValueError('Archive file exceeds bounded envelope')
+-  previous=_candidate_index.find(relative) if _candidate_index is not None else next((r for r in rows if r['object']==relative),None)
++  previous=next((r for r in rows if r['object']==relative),None)
+   if previous:
+    if previous['file_identity']!=before or expected_sha256 and previous['sha256']!=expected_sha256:
+     raise ValueError('Queued immutable object changed')
+@@ -50,12 +49,8 @@
+    'sha256':expected_sha256,'bytes':before[2],'file_identity':before}
+   atomic_json(self.root/'archive-outbox'/f"{row['sequence']:08d}.json",row)
+   if _records is not None:_records.append(row)
+-  if _candidate_index is not None:_candidate_index.appended(row)
+   return row
+  def queue_recovery(self,commit,*,keepalive=None):
+-  if getattr(self,'_candidate_queue_index',False):
+-   from .tr17_candidate_queue import queue_recovery
+-   return queue_recovery(self,commit,keepalive)
+   rows=self.records();todo={};done=set();result=[]
+   def merge(record):
+    for ref in [*record['archive_references'],record['prefix'],*record['pending']]:
+--- a/ptcg_lab/tr17_rl_core.py
++++ b/ptcg_lab/tr17_rl_core.py
+@@ -61,12 +61,10 @@
+         'mask_contract':'Parent class mask for <=63 options; complete raw-index global support for overflow, one STOP'}
+ 
+ 
+-def merged_scores(scores,mapping,n,stop,action_cache=None):
++def merged_scores(scores,mapping,n,stop):
+     # Differentiable gather; no chunk-local normalization. STOP represented once.
+-    if action_cache is None:
+-        indices={int(t):(i,j) for i,row in enumerate(mapping) for j,t in enumerate(row) if 0<=t<n}
+-        if len(indices)!=n:raise ValueError('Missing raw candidate')
+-    else:indices=action_cache.positions(mapping,n,stop)
++    indices={int(t):(i,j) for i,row in enumerate(mapping) for j,t in enumerate(row) if 0<=t<n}
++    if len(indices)!=n:raise ValueError('Missing raw candidate')
+     if scores.shape[0]>1 and not torch.allclose(scores[:,stop],scores[0,stop].expand(scores.shape[0]),atol=1e-4,rtol=1e-4):
+         raise ValueError('Chunk STOP scores disagree')
+     return torch.stack([scores[indices[j]] for j in range(n)]+[scores[0,stop]])
+@@ -109,19 +107,15 @@
+ 
+ 
+ def evaluate_decisions(model,decisions,stop):
+-    action_cache=getattr(model,'_tr17_action_plan_cache',None)
+-    if action_cache is not None:action_cache.check_model(model)
+     if getattr(model,'recurrent',False):
+         return evaluate_sequences(model,decisions,stop)
+-    layouts=getattr(model,'_candidate_batch_layouts',None)
+-    plan=layouts.get(decisions,False) if layouts is not None else None
+-    rows=np.concatenate([decisions[i]['steps'][j]['rows'] for i,j,_ in plan[1]]) if plan is not None else np.concatenate([s['rows'] for d in decisions for s in d['steps']])
++    rows=np.concatenate([s['rows'] for d in decisions for s in d['steps']])
+     scores,values=model.forward_eval(torch.from_numpy(rows).to(next(model.parameters()).device))
+     offset=0;logps=[];entropies=[];vs=[]
+     for d in decisions:
+         terms=[];entropy=[];vs.append(values[offset,0])
+         for s in d['steps']:
+-            count=len(s['rows']);logits=merged_scores(scores[offset:offset+count],s['mapping'],s['n'],stop,action_cache)
++            count=len(s['rows']);logits=merged_scores(scores[offset:offset+count],s['mapping'],s['n'],stop)
+             distribution=torch.distributions.Categorical(logits=logits.double())
+             terms.append(distribution.log_prob(torch.as_tensor(s['target'],device=scores.device)))
+             entropy.append(distribution.entropy());offset+=count
+@@ -131,11 +125,7 @@
+ 
+ def evaluate_sequences(model,decisions,stop,verify_tolerance=None):
+     from .tr17_policy_extensions import complete_sequences
+-    layouts=getattr(model,'_candidate_batch_layouts',None)
+-    if layouts is None:complete_sequences(decisions)
+-    else:layouts.get(decisions,True)
+-    action_cache=getattr(model,'_tr17_action_plan_cache',None)
+-    if action_cache is not None:action_cache.check_model(model)
++    complete_sequences(decisions)
+     memory=None;logps=[];vs=[];entropies=[]
+     for d in decisions:
+         hook=getattr(model,'_checkpoint_safe_point',None)
+@@ -145,7 +135,7 @@
+         for j,s in enumerate(d['steps']):
+             rows=torch.from_numpy(s['rows']).to(next(model.parameters()).device)
+             scores,values,memory=model.forward_step(rows,memory,advance=j==0)
+-            logits=merged_scores(scores,s['mapping'],s['n'],stop,action_cache)
++            logits=merged_scores(scores,s['mapping'],s['n'],stop)
+             distribution=torch.distributions.Categorical(logits=logits.double())
+             if verify_tolerance is not None:
+                 old=torch.as_tensor(s['old_full_logp'],device=logits.device)
+--- a/ptcg_lab/tr17_train.py
++++ b/ptcg_lab/tr17_train.py
+@@ -49,10 +49,6 @@
+     model,features,inheritance=load_full_actor(source/config['bundle_path'],config['parent_model_sha256'],'cuda',
+         device_guard=(lambda:control.wait(90)) if control else None,reset_value=False,model_extensions=config.get('model_extensions'))
+     settings=config['ppo'];optimizer=optimizer_for(model,settings['actor_learning_rate'],settings['value_head_learning_rate'])
+-    from .tr17_candidate_switches import install_model
+-    candidate_flags=install_model(model,config)
+-    from .tr17_candidate_layout import SequenceEnds
+-    sequence_cache=SequenceEnds() if candidate_flags['sequence_index'] else None
+     sampling_device=config.get('sampling_device','cuda')
+     if sampling_device not in ('cpu','cuda'):raise ValueError('Unreviewed sampling device')
+     cp=output/'checkpoint.pt';version=0;trained=0;unique_trained=0;series_id=0;updates=[];shards=[];decisions=[];saved=None
+@@ -73,8 +69,6 @@
+     profile=config['framework_v2_checkpoint_cadence']
+     backend=NativeCheckpoints(output,lease_epoch,profile,capacity_root=project,hard_bytes=storage_ceiling(read_json(output/'ticket.json')),
+         retained_bytes=config.get('readonly_retained_bytes',0),optimizations=switches)
+-    backend._candidate_reference_plan=candidate_flags['checkpoint_reference_plan']
+-    if outbox:outbox._candidate_queue_index=candidate_flags['outbox_index']
+     checkpoint_interval=profile['trigger_after_seconds']
+     if outbox:outbox.verified=backend.objects.evidence
+     partial=None;model_revision=0;inherited_pending=0
+@@ -273,7 +267,7 @@
+     if engineering_step=='check_cut':
+         if config.get('TR17_initial_CPU_fork') or partial is None or partial['positive_optimizer_steps']<1:
+             raise ValueError('Replay check must inherit the latest committed positive partial')
+-        transaction.next_batch(partial,settings['epochs'],sequence_cache);save()
++        transaction.next_batch(partial,settings['epochs']);save()
+         from .tr17_gpu_checks import capture,audit_bptt
+         capture(model,optimizer,decisions,partial,features,config,output,backend,outbox)
+         if getattr(model,'recurrent',False):audit_bptt(model,decisions,features,output)
+@@ -387,7 +381,7 @@
+                 safe_point(next_operation_seconds=30)
+                 if time.time()>deadline-checkpoint_reserve():
+                     save();progress('partial_update_committed_at_soft_deadline');return
+-                chosen=transaction.next_batch(partial,settings['epochs'],sequence_cache)
++                chosen=transaction.next_batch(partial,settings['epochs'])
+                 epoch=partial['epoch'];offset=partial['offset']
+                 step_began=time.monotonic()
+                 try:
+@@ -403,7 +397,7 @@
+                     partial['minibatch']=max(alternatives);progress('minibatch_memory_fallback',minibatch=partial['minibatch']);continue
+                 gpu_work_seconds=time.monotonic()-step_began
+                 optimizer_step_seconds+=gpu_work_seconds
+-                transaction.acknowledge(partial,chosen,metrics,settings['epochs'],inherited_pending,sequence_cache)
++                transaction.acknowledge(partial,chosen,metrics,settings['epochs'],inherited_pending)
+                 first_positive=False
+                 if not metrics['skipped_for_kl']:
+                     model_revision+=1;first_positive=partial['positive_optimizer_steps']==1
+@@ -411,7 +405,7 @@
+                 if control:control.after_gpu_work(gpu_work_seconds)
+                 if torch.cuda.max_memory_allocated()/2**30>10:raise RuntimeError('VRAM policy limit exceeded')
+                 if engineering_step=='cut' and first_positive:
+-                    transaction.next_batch(partial,settings['epochs'],sequence_cache)
++                    transaction.next_batch(partial,settings['epochs'])
+                     save()
+                     from .tr17_gpu_checks import capture,audit_bptt
+                     capture(model,optimizer,decisions,partial,features,config,output,backend,outbox)
+--- a/ptcg_lab/tr17_transaction.py
++++ b/ptcg_lab/tr17_transaction.py
+@@ -45,22 +45,22 @@
+   if value['offset'] not in boundaries:raise ValueError('Recurrent resume cursor lies inside a game')
+  return value
+ 
+-def next_batch(value,epochs,sequence_cache=None):
++def next_batch(value,epochs):
+  if value.get('schema')==1:return original.next_batch(value,epochs)
+  if value['finished'] or value['epoch']>=epochs:return None
+  if value['permutation'] is None:
+   groups=value['game_groups'];order=np.random.permutation(len(groups))
+   value['permutation']=np.asarray([i for j in order for i in groups[j]],dtype=np.int64)
+- suffix=value['permutation'][value['offset']:];ends=sequence_cache.get(value['game_groups']) if sequence_cache is not None else {group[-1] for group in value['game_groups']}
++ suffix=value['permutation'][value['offset']:];ends={group[-1] for group in value['game_groups']}
+  count=0
+  for i in suffix:
+   count+=1
+   if int(i) in ends and count>=value['minibatch']:break
+  return suffix[:count]
+ 
+-def acknowledge(value,chosen,metrics,epochs,inherited_count=0,sequence_cache=None):
++def acknowledge(value,chosen,metrics,epochs,inherited_count=0):
+  if value.get('schema')==1:return original.acknowledge(value,chosen,metrics,epochs,inherited_count)
+- expected=next_batch(value,epochs,sequence_cache)
++ expected=next_batch(value,epochs)
+  if expected is None or not np.array_equal(expected,chosen):raise ValueError('Sequence optimizer batch/cursor differs')
+  value['logs'].append({'epoch':value['epoch'],'offset':value['offset'],'batch':len(chosen),**metrics})
+  if metrics['skipped_for_kl']:

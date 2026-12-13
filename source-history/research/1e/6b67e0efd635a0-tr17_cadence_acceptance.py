@@ -1,0 +1,39 @@
+"""Charged CPU-only regression and exact production source-envelope check."""
+import base64,hashlib,json,subprocess,sys,time
+from pathlib import Path
+from .io import atomic_json,read_json,utcnow,sha256
+
+def run(config,output):
+ root=Path(config['project_path']);output=Path(output);began=time.monotonic()
+ modules=['test_tr17_policy','test_tr17_policy_review','test_tr17_transaction','test_tr17_outbox',
+  'test_active_clock','test_systemd_job','test_archive_outbox','test_storage_cadence','test_training_control','test_tr17_runtime']
+ if config.get('TR17_checkpoint_repair'):
+  modules=['test_tr17_checkpoint_reserve','test_tr17_case_receipt','test_tr17_durable_queue_keepalive',
+   'test_tr17_outbox','test_storage_cadence','test_training_control','test_tr17_pipeline_accounting']
+ with (output/'CPU-regression.log').open('wb') as stream:
+  result=subprocess.run([sys.executable,'-X','utf8','-m','unittest',*[f'tests.{name}' for name in modules],'-v'],
+   cwd=root,stdout=stream,stderr=subprocess.STDOUT,timeout=1200)
+ if result.returncode:raise RuntimeError('TR17 CPU regression failed; see CPU-regression.log')
+ from .tr17_server import trial_source_files
+ from .tr17_server_agent import pack_initialization,unpack_initialization
+ from .tr17_framework import validate_manifest_local
+ gpu=read_json(root/config['native_candidate_config']);bound=validate_manifest_local(root,gpu)
+ files=trial_source_files(root,root,gpu)
+ for name,data in files.items():compile(data,name,'exec')
+ payload={name:{'base64':base64.b64encode(data).decode(),'sha256':hashlib.sha256(data).hexdigest()} for name,data in files.items()}
+ packet={'files':payload,'manifest_base64':base64.b64encode((root/gpu['framework_v3_manifest']['path']).read_bytes()).decode()}
+ packed=pack_initialization(packet);wire=json.dumps(packed,separators=(',',':')).encode()
+ if len(wire)>=1024**2 or unpack_initialization(packed)!=packet:raise ValueError('Actual source packet exceeds frame or changes bytes')
+ if bound['runtime_sources']!={name:row['sha256'] for name,row in payload.items()}:raise ValueError('Runtime source map incomplete')
+ row={'at':utcnow(),'complete':True,'engineering_only':True,'CPU_only':True,'scientific_decision_credit':0,
+  'new_native_samples':0,'optimizer_steps_executed':0,'regression_modules':modules,
+  'runtime_manifest':gpu['framework_v3_manifest'],'all_actual_sources_compiled':True,
+  'source_count':len(files),'source_bytes':sum(map(len,files.values())),
+  'source_encoded_original_bytes':packed['files_zlib']['raw_bytes'],'compressed_control_bytes':len(wire),
+  'outer_control_frame_limit_bytes':1024**2,'source_decode_limit_bytes':2*1024**2,
+  'exact_source_codec_roundtrip':True,'regression_log_sha256':sha256(output/'CPU-regression.log'),
+  'GPU_and_native_difference_acceptance_still_pending':not bool(config.get('TR17_checkpoint_repair')),
+  'unchanged_GPU_math_native_adapter_evidence_reused':bool(config.get('TR17_checkpoint_repair')),
+  'latest_exact_GPU_restore_required_before_any_science':bool(config.get('TR17_checkpoint_repair')),
+  'seconds':time.monotonic()-began}
+ atomic_json(output/'TR17-CPU-RUNTIME-ACCEPTED.json',row);atomic_json(output/'metrics.json',row)

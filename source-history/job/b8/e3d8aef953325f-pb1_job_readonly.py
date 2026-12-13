@@ -1,0 +1,64 @@
+"""Inspect one existing exact owned PB1 invocation, without any remote write."""
+from pathlib import Path
+import argparse
+import json
+import re
+import subprocess
+import sys
+import time
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+from ptcg_lab.io import read_json,atomic_json,utcnow,sha256
+from ptcg_lab.server_boundary_audit import ssh_command
+
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--run',required=True)
+    parser.add_argument('--output',required=True,type=Path)
+    args=parser.parse_args()
+    if not re.fullmatch(r'[0-9]{8}T[0-9]{6}Z_pb1-[a-z0-9-]+_[a-f0-9]{6}',args.run) or args.output.exists():
+        raise ValueError('Existing PB1 run and new immutable output only')
+    run=ROOT/'runs'/args.run
+    config=read_json(run/'config.json')
+    lease=read_json(run/'remote-job.json')
+    if config['forward_phase']!='PB1' or not lease['identity']:raise ValueError('Exact owned invocation required')
+    remote=r'''import json,os,subprocess
+from pathlib import Path
+lease=LEASE
+job=Path('/srv/storage2/project_user/ptcg-hybrid-v3/jobs')/lease['run_id']
+assert job.resolve()==job and job.stat().st_uid==os.getuid()==1005
+identity=lease['identity']
+assert Path('/proc/sys/kernel/random/boot_id').read_text().strip()==identity['host_boot_id']
+p=subprocess.run(['systemctl','--user','show',lease['unit'],'--property=InvocationID,ExecMainStartTimestampMonotonic,ExecMainExitTimestampMonotonic,MainPID,ControlGroup,ActiveState,SubState,Result,ExecMainCode,ExecMainStatus'],text=True,capture_output=True,check=True,timeout=15)
+props=dict(line.split('=',1) for line in p.stdout.splitlines() if '=' in line)
+assert props['InvocationID']==identity['invocation_id'] and props['ExecMainStartTimestampMonotonic']==identity['start_monotonic']
+group=props['ControlGroup'];path=Path('/sys/fs/cgroup'+group)/'cgroup.procs'
+procs=path.read_text().split() if group and path.exists() else []
+result={'service':props,'observed_cgroup_PIDs':procs,'read_only_no_server_write':True}
+for name in ['progress.json','metrics.json','failure.json','latest-exact-GPU-restore.json','recovery-v2.json','PB1-BC-cold-next-step-comparison.json','PB1-BC-next-step-timing.json']:
+ path=job/name
+ if path.exists():
+  assert not path.is_symlink() and path.stat().st_size<=8*2**20
+  value=json.loads(path.read_text())
+  if name=='metrics.json':value={k:value.get(k) for k in ['complete','learning_role','engineering_only','complete_training_BO3','positive_supervised_optimizer_steps','PPO_effective_unique_credit','wall_seconds_this_attempt']}
+  if name=='recovery-v2.json':value={'run_id':value['run_id'],'epoch':value['epoch'],'points':[{'generation':p['generation'],'cursor':p['cursor'],'model_revision':p['model'].get('state_revision'),'commit_id':p['commit_id']} for p in value['points']]}
+  result[name]=value
+log=job/'logs/payload.log'
+if log.exists():
+ with log.open('rb') as stream:
+  stream.seek(max(0,log.stat().st_size-4500));result['payload_log_tail']=stream.read().decode(errors='replace')
+print(json.dumps(result))
+'''.replace('LEASE',repr(lease),1)
+    began=time.monotonic()
+    response=subprocess.run(ssh_command(config),input=remote,text=True,capture_output=True,timeout=45)
+    elapsed=time.monotonic()-began
+    if response.returncode:raise RuntimeError('Read-only identity probe failed: '+response.stderr[-1500:])
+    result=json.loads(response.stdout)
+    result.update(at=utcnow(),CPU_seconds=elapsed,source_run_id=args.run,
+        accounting_pending_until_active_original_raw_closes=True,script_sha256=sha256(__file__))
+    atomic_json(args.output,result)
+    print(json.dumps(result,ensure_ascii=False,indent=2))
+
+
+if __name__=='__main__':main()

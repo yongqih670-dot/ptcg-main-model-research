@@ -1,0 +1,142 @@
+"""Versioned short training/check endpoint; only owned job files and services."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import time
+
+
+def make_agent(space):
+    root=space['ROOT'];write_path=space['write_path'];atomic=space['atomic'];digest=space['digest']
+    class TrialAgent(space['Agent']):
+        def initialize(self,p):
+            if self.job is not None:raise RuntimeError('Already prepared')
+            if self.clock_checked_at is None or time.time()-self.clock_checked_at>60:raise ValueError('Clock handshake required')
+            marker=root/'.ptcg-owner.json'
+            if (root.is_symlink() or root.stat().st_uid!=os.getuid() or root.stat().st_mode&0o077
+                    or marker.is_symlink() or marker.stat().st_uid!=os.getuid()
+                    or json.loads(marker.read_text())!={'project_id':p['project_id'],'uid':os.getuid(),'root':str(root)}):
+                raise ValueError('Project ownership differs')
+            if not re.fullmatch(r'[A-Za-z0-9_-]{12,100}',p['run_id']):raise ValueError('Invalid run ID')
+            if p['mode'] not in ('basic_cpu_check','short_gpu_trial'):raise ValueError('Unknown trial role')
+            if not 100<p['deadline_unix']-time.time()<=1800:raise ValueError('Trial deadline outside scope')
+            if globals().get('PTCG_AGENT_SHA256')!=p['agent_sha256']:raise ValueError('Endpoint source differs')
+            self.job=write_path(root/'jobs'/p['run_id']);self.job.mkdir(mode=0o700)
+            for name in ['control','control/ptcg_lab','control/ptcg_lab/public_cg','stage','requests','acks','evictions','receipts','logs']:
+                write_path(self.job/name).mkdir(mode=0o700,exist_ok=True)
+            hashes={}
+            for name,item in p['files'].items():
+                if not (name in ('training_check.py','training_worker.py') or name.startswith('ptcg_lab/') and name.endswith('.py')):
+                    raise ValueError('Unreviewed control source')
+                data=base64.b64decode(item['base64'],validate=True)
+                if hashlib.sha256(data).hexdigest()!=item['sha256']:raise ValueError('Control source hash differs')
+                target=write_path(self.job/'control'/name);target.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+                with target.open('xb') as output:output.write(data);output.flush();os.fsync(output.fileno())
+                hashes[name]=item['sha256']
+            raw=base64.b64decode(p['manifest_base64'],validate=True)
+            if hashlib.sha256(raw).hexdigest()!=p['manifest_sha256']:raise ValueError('Trial manifest changed')
+            self.manifest=json.loads(raw)
+            if self.manifest['mode']!=p['mode']:raise ValueError('Manifest role differs')
+            for item in self.manifest['files']:
+                if item['file']!=item['sha256']+'.blob' or not re.fullmatch('[0-9a-f]{64}',item['sha256']) or not 0<item['bytes']<128*2**20:
+                    raise ValueError('Invalid input blob')
+            atomic(self.job/'training-manifest.json',self.manifest)
+            # Atomic uses a pretty representation; preserve original manifest bytes too.
+            with write_path(self.job/'training-manifest.raw.json').open('xb') as output:
+                output.write(raw);output.flush();os.fsync(output.fileno())
+            atomic(self.job/'source-hashes.json',hashes)
+            sys.path.insert(0,str(self.job/'control'))
+            from ptcg_lab import systemd_job
+            from ptcg_lab.server_workspace import admit
+            self.systemd=systemd_job;self.admit=admit;self.reserved_future=512*2**20
+            self.admit(root,sum(x['bytes'] for x in self.manifest['files'])+self.reserved_future)
+            self.ticket={'kind':'training_check' if p['mode']=='basic_cpu_check' else 'train_ppo',
+                'project_root':str(root),'project_id':p['project_id'],'job_directory':str(self.job),
+                'control_root':str(self.job/'control'),'ticket_path':str(self.job/'ticket.json'),
+                'unit':p['unit'],'run_id':p['run_id'],'lease_epoch':p['lease_epoch'],
+                'deadline_unix':p['deadline_unix'],'memory_max_bytes':4*2**30,'workspace_hard_max_bytes':10*2**30,
+                'python_kind':'venv','cpu_quota_cores':2,'mode':p['mode'],'manifest_sha256':p['manifest_sha256'],
+                'gpu_index':p.get('gpu_index'),'gpu_uuid':p.get('gpu_uuid')}
+            atomic(self.job/'ticket.json',self.ticket)
+            signal.alarm(max(1,int(p['deadline_unix']-time.time())))
+            return {'prepared':True,'root':str(root),'capacity':self.admit(root,0),
+                    'host_boot_id':Path('/proc/sys/kernel/random/boot_id').read_text().strip()}
+        def begin(self,index):
+            if self.started or self.staged is not None:raise RuntimeError('Inputs must precede service start')
+            item=self.manifest['files'][index];self.admit(root,item['bytes']+self.reserved_future)
+            path=write_path(self.job/'stage'/(item['file']+'.partial'));stream=path.open('xb')
+            self.staged={'index':index,'path':path,'stream':stream,'bytes':0,'hash':hashlib.sha256()}
+            return {'index':index,'offset':0}
+        def start(self):
+            if self.staged is not None:raise RuntimeError('Uncommitted input remains')
+            for item in self.manifest['files']:
+                path=write_path(self.job/'stage'/item['file'])
+                if not path.is_file() or path.stat().st_size!=item['bytes']:raise ValueError('Input missing')
+            if self.ticket['mode']=='short_gpu_trial':
+                rows=subprocess.run(['nvidia-smi','--query-gpu=index,uuid,memory.used,utilization.gpu','--format=csv,noheader,nounits'],capture_output=True,text=True,check=True,timeout=10).stdout.splitlines()
+                selected=[line.split(',') for line in rows if int(line.split(',')[0])==self.ticket['gpu_index']]
+                if self.ticket['gpu_index'] not in (4,5,6,7) or len(selected)!=1:raise ValueError('Unauthorized GPU')
+                row=[x.strip() for x in selected[0]]
+                apps=subprocess.run(['nvidia-smi','--query-compute-apps=gpu_uuid,pid','--format=csv,noheader'],capture_output=True,text=True,check=True,timeout=10).stdout
+                if row[1]!=self.ticket['gpu_uuid'] or int(row[2])>64 or int(row[3])>1 or row[1] in apps:
+                    raise RuntimeError('Authorized GPU ceased to be idle; no launch')
+                atomic(self.job/'gpu-start-probe.json',{'selected_row':row,'no_existing_compute_users':True,'at_unix':time.time()})
+            return super().start()
+        def status(self,index=None):
+            result=super().status()
+            for name in ['trial-metrics.json','audit.json','gpu-start-probe.json']:
+                path=self.job/name
+                if path.exists():result[name]=json.loads(path.read_text())
+            return result
+        def read_file(self,p):
+            path=write_path(self.job/p['path']);size=path.stat().st_size
+            if not 0<=p['offset']<=size or not 0<p['count']<=256*1024:raise ValueError('Artifact read envelope')
+            with path.open('rb') as stream:stream.seek(p['offset']);data=stream.read(min(p['count'],size-p['offset']))
+            return {'path':p['path'],'offset':p['offset'],'size':size,'base64':base64.b64encode(data).decode(),
+                    'sha256':hashlib.sha256(data).hexdigest()}
+    return TrialAgent()
+
+
+def main():
+    os.umask(0o077);agent=None;space=None
+    try:
+        while True:
+            line=sys.stdin.buffer.readline(1024**2+1)
+            if not line:break
+            if len(line)>1024**2:raise ValueError('Oversized control frame')
+            p=json.loads(line);op=p['operation'];data=None
+            if p.get('binary_bytes') is not None:
+                if op!='chunk' or not 0<p['binary_bytes']<=4*2**20:raise ValueError('Binary frame envelope')
+                data=space['exact'](sys.stdin.buffer,p['binary_bytes'])
+            try:
+                if op=='load_base':
+                    if agent is not None:raise RuntimeError('Base already loaded')
+                    code=base64.b64decode(p['base_source'],validate=True)
+                    if hashlib.sha256(code).hexdigest()!=p['base_sha256']:raise ValueError('Endpoint library changed')
+                    space={'__name__':'ptcg_trial_endpoint_library'};exec(compile(code,'reviewed_endpoint_library','exec'),space)
+                    agent=make_agent(space);result={'loaded':True,'base_sha256':p['base_sha256']}
+                elif op=='clock':result=agent.check_clock(p)
+                elif op=='initialize':result=agent.initialize(p)
+                elif op=='begin':result=agent.begin(p['index'])
+                elif op=='chunk':result=agent.chunk(p,data)
+                elif op=='commit':result=agent.commit(p['index'])
+                elif op=='start':result=agent.start()
+                elif op=='status':result=agent.status()
+                elif op=='read_file':result=agent.read_file(p)
+                elif op=='archive_final':result=agent.archive_final()
+                elif op=='close':result={'closing':True}
+                else:raise ValueError('Unreviewed operation')
+                print(json.dumps({'sequence':p['sequence'],'ok':True,'result':result}),flush=True)
+                if op=='close':break
+            except Exception as exc:
+                print(json.dumps({'sequence':p['sequence'],'ok':False,'error':type(exc).__name__+': '+str(exc)}),flush=True);raise
+    finally:
+        if agent is not None:agent.close()
+
+
+if __name__=='__main__':main()

@@ -1,0 +1,287 @@
+--- a/ptcg_lab/server_trial.py
++++ b/ptcg_lab/server_trial.py
+@@ -63,6 +63,19 @@
+             if Path(project).resolve() not in path.parents or path.is_symlink() or sha256(path)!=row['sha256']:
+                 raise ValueError('CPU acceptance prototype source changed')
+             files[row['target']]=path.read_bytes()
++    if config.get('framework_v2_acceptance'):
++        from .framework_v2_scope import admit
++        admit(project,config,read_json(project/'research/autonomy/state.json'))
++        work=project/'research/framework_optimization/v2'
++        for name in ('__init__.py','durable.py','checkpoint.py','bridge.py','transactional.py','io_budget.py'):
++            files['ptcg_lab/fo_v2/'+name]=(work/'source/fo_v2'/name).read_bytes()
++        # These independent audit/other-role entrypoints are never imported by
++        # this exact CPU checkpoint payload. Keep the request below1MiB.
++        for name in ('compact_audit.py','shared_server_safety.py','framework_v2_scope.py','server_resource_worker.py','server_environment_worker.py','boundary_worker.py','rl_audit.py','cpu_sampling_check.py'):
++            files.pop('ptcg_lab/'+name,None)
++        worker=(work/'benchmarks/server_checkpoint_acceptance.py').read_text(encoding='utf-8')
++        worker=worker.replace('from fo_v2.','from .fo_v2.')
++        files['ptcg_lab/framework_v2_checkpoint.py']=worker.encode()
+     return files
+ 
+ 
+@@ -160,7 +173,7 @@
+             or props.get('ExecMainStatus')!='0' or props.get('ControlGroup')!=''):
+         raise RuntimeError('Actual server check/trial failed; inspect archived evidence')
+     if metrics.get('complete') is True:return 'complete'
+-    phases={'checkpointed_for_control','checkpointed_at_soft_deadline','checkpointed_before_update_at_soft_deadline',
++    phases={'checkpointed_archive_backpressure','checkpointed_for_control','checkpointed_at_soft_deadline','checkpointed_before_update_at_soft_deadline',
+             'partial_update_abandoned_at_deadline','partial_update_abandoned_for_control'}
+     progress=metrics.get('last_training_progress',{});cfg=metrics.get('actual_config',{})
+     target=cfg.get('target_decisions')
+@@ -338,6 +351,11 @@
+             'remote_basic_metrics_sha256':sha256(parent/'remote-results/trial-metrics.json')},
+             'basic_fixture_sha256':metrics['actor_fixture_sha256'],'parent_model_sha256':metrics['parent_model_sha256'],
+             'engineering_only':True,'model_selection_forbidden':True}
++    if config.get('framework_v2_acceptance'):
++        from .framework_v2_scope import admit
++        admit(project,config,read_json(project/'research/autonomy/state.json'))
++        manifest['framework_v2_acceptance']=config['framework_v2_acceptance']
++        manifest['framework_v2_approved']=True
+     from .resource_profile import bind_manifest
+     manifest=bind_manifest(project,config,manifest)
+     if authorized_TR12:
+@@ -509,7 +527,8 @@
+                     if manifest.get('gradient_diagnostic'):archive_small('critic-gradient-diagnostic.json','critic-gradient-diagnostic.json')
+                     if manifest.get('continuous_archive_reuse'):archive_small('archive-reuse-audit.json','archive-reuse-audit.json')
+                     elif mode=='live_archive_check':archive_small('archive-live-audit.json','archive-live-audit.json')
+-                    if mode=='journal_io_check':
++                    if manifest.get('framework_v2_acceptance'):archive_small('framework-v2-result.json','framework-v2-result.json')
++                    if mode=='journal_io_check' and not manifest.get('framework_v2_acceptance'):
+                         for name in ['journal-io-audit.json','resource-journal-profile.json']:
+                             archive_small(name,name)
+                     if mode=='cpu_sampler_check':
+@@ -537,7 +556,13 @@
+             atomic_json(output/'reconciliation-needed.json',{'at':utcnow(),'error':type(exc).__name__+': '+str(exc),'no_relaunch':True})
+             if failure is None:failure=exc
+         finally:stream.close()
+-    if failure:raise failure
++    if failure:
++        # Preserve evidence without turning an unreconciled job into success.
++        atomic_json(output/'terminal-reconciliation-failure.json',{
++            'at':utcnow(),'controlled_outcome':'unreconciled',
++            'error':type(failure).__name__+': '+str(failure),
++            'no_relaunch':True,'same_remote_job_requires_reconciliation':True})
++        raise failure
+     if manifest.get('continuous_archive_reuse'):
+         atomic_json(output/'archive-transfer-measurement.json',stream.measurement)
+         if stream.measurement['archive_chunk_requests']!=0:raise ValueError('Verified complete originals must be reused without retransmission')
+--- a/ptcg_lab/server_trial_agent.py
++++ b/ptcg_lab/server_trial_agent.py
+@@ -140,7 +140,7 @@
+                     raise ValueError('ACK barrier staged capacity scope differs')
+                 if p.get('gpu_index') is not None or p.get('gpu_uuid') is not None:raise ValueError('ACK barrier acceptance must hide GPU')
+                 self.reserved_future=16*2**20
+-            if p['mode']=='journal_io_check':
++            if p['mode']=='journal_io_check' and not self.manifest.get('framework_v2_acceptance'):
+                 if self.manifest.get('reserved_future_bytes')!=256*2**20 or not self.manifest.get('no_training_updates'):raise ValueError('CPU journal/IO check scope differs')
+                 self.reserved_future=256*2**20
+             if p['mode']=='cpu_sampler_check':
+@@ -191,6 +191,15 @@
+                 self.ticket.update(TR12_runtime_scope=self.manifest['TR12_runtime_scope'],new_diagnostic_identity='TR12')
+             self.clock_wait_started=None;self.clock_wait_seconds=0.
+             if active_scope:self.ticket['active_clock_scope']=dict(active_scope)
++            if self.manifest.get('framework_v2_acceptance'):
++                spec=self.manifest['framework_v2_acceptance']
++                if (p['mode']!='journal_io_check' or self.manifest.get('framework_v2_approved') is not True
++                        or spec.get('engineering_only') is not True or spec.get('kind')!='checkpoint_difference'
++                        or spec.get('write_read_MiB_per_second')!=4):raise ValueError('V2 engineering role differs')
++                expected=2*sum(r['bytes'] for r in spec['required_references'])+spec['full_parent_bytes']+386*2**20
++                if type(spec.get('forecast_growth_bytes')) is not int or spec['forecast_growth_bytes']<expected:raise ValueError('V2 full transaction/canonical-path reserve missing')
++                self.admit(root,spec['forecast_growth_bytes']);self.reserved_future=spec['forecast_growth_bytes']
++                self.ticket['framework_v2_approved']=True
+             atomic(self.job/'ticket.json',self.ticket)
+             signal.alarm(max(1,int(p['deadline_unix']-time.time())))
+             return {'prepared':True,'root':str(root),'capacity':self.admit(root,0),
+--- a/ptcg_lab/server_trial_worker.py
++++ b/ptcg_lab/server_trial_worker.py
+@@ -250,6 +250,14 @@
+             metrics={'at':utcnow(),'complete':True,'engineering_only':True,'CPU_sampler_actual_acceptance_passed':True,
+                 'audit':report,'fresh_CPU_process':fresh,'engine':engine,'training_updates_executed':0,
+                 'model_selection_forbidden':True,'promotion_eligible':False}
++        elif mode=='journal_io_check' and manifest.get('framework_v2_acceptance'):
++            if ticket.get('framework_v2_approved') is not True:raise ValueError('V2 route not admitted')
++            execute([python,'-B','-m','ptcg_lab.framework_v2_checkpoint','--ticket',str(ticket_path)],deadline-80)
++            report=read_json(job/'framework-v2-result.json')
++            if not report.get('complete') or report.get('optimizer_steps')!=0 or report.get('scientific_decisions')!=0 or not report.get('full_state_exact') or report.get('two_points_restored') is not True:
++                raise ValueError('V2 full-state differential acceptance failed')
++            metrics={'at':utcnow(),'complete':True,'engineering_only':True,'framework_v2_checkpoint_accepted':True,
++                'audit':report,'training_updates_executed':0,'model_selection_forbidden':True,'promotion_eligible':False}
+         elif mode=='journal_io_check':
+             execute([python,'-B','-m','ptcg_lab.server_io_check','--ticket',str(ticket_path)],deadline-80)
+             report=read_json(job/'journal-io-audit.json')
+--- a/scripts/run_experiment.py
++++ b/scripts/run_experiment.py
+@@ -37,6 +37,17 @@
+              'local_cache_retirement':'ptcg_lab.local_cache_retirement',
+              'local_cache_finalize':'ptcg_lab.local_cache_finalize'}
+ 
++
++_legacy_validate_stage_job=validate_stage_job
++_legacy_register_stage_run=register_stage_run
++def validate_stage_job(root,config,policy,state,research,final,**kw):
++    from ptcg_lab.framework_v2_scope import validate_stage
++    if validate_stage(root,config,state,research,final,**kw):return
++    return _legacy_validate_stage_job(root,config,policy,state,research,final,**kw)
++def register_stage_run(config,policy,state,research,final,run_id):
++    from ptcg_lab.framework_v2_scope import record_registration
++    if record_registration(ROOT,config,state,research,final,run_id):return
++    return _legacy_register_stage_run(config,policy,state,research,final,run_id)
+ 
+ def compute_kind(config):
+     if config.get('job_kind')=='server_storage_acceptance' and config.get('gpu_restore_required') is False:return 'cpu'
+@@ -92,8 +103,10 @@
+             raise RuntimeError('Plateau pivot allowance exhausted')
+ 
+ 
+-def validate_cycle_open(state):
++def validate_cycle_open(state,config=None):
+     validate_no_unreconciled_remote(ROOT,state)
++    from ptcg_lab.framework_v2_scope import admit
++    if config and admit(ROOT,config,state):return
+     if state.get('status') in ('plateau','budget_exhausted','stopped_by_user','submitted_verified','activating'):
+         raise RuntimeError('Research cycle is terminal: '+state['status']+'; new computation requires an authorized policy/state change')
+ 
+@@ -149,6 +162,9 @@
+ 
+ 
+ def allowed_seconds(policy, state, final, requested, kind='cpu', config=None):
++    from ptcg_lab.framework_v2_scope import seconds
++    forward=seconds(ROOT,config,state,requested) if config else None
++    if forward is not None:return forward
+     b=policy['budget']
+     ceiling=b[kind+'_job_wall_hours_max']-(0 if final else b[kind+'_job_wall_hours_reserved_final'])
+     remaining=(ceiling-state['budget_used'][kind+'_job_wall_hours'])*3600
+@@ -295,13 +311,13 @@
+             if collect_metrics(run,config).get('complete'):
+                 print(json.dumps({'run_id':run.name,'status':'already_complete','additional_compute_seconds':0}))
+                 return
+-            validate_cycle_open(state)
++            validate_cycle_open(state,config)
+             validate_stage_job(ROOT,config,policy,state,experiment['kind']=='research',args.final_evaluation,new=False,run_id=run.name)
+         else:
+-            validate_cycle_open(state)
+             if not args.config:
+                 parser.error('--config required for a new run')
+             config=read_json(args.config)
++            validate_cycle_open(state,config)
+             validate_config_access(config,policy,args.final_evaluation)
+             validate_execution_target(config,state)
+             validate_plateau(config,policy,state,args.research,args.final_evaluation)
+@@ -349,7 +365,9 @@
+             same_deadline=admit_connection_resume(ROOT,run,config,attempts,state)
+             seconds=min(seconds,same_deadline-time.time())
+             if seconds<=60:raise RuntimeError('Original connection retry deadline exhausted')
+-        seconds=min(seconds,experiment['max_compute_seconds']-sum(charged_attempt_seconds(run.name,a,state) for a in attempts))
++        from ptcg_lab.framework_v2_scope import admit as framework_admit
++        if not framework_admit(ROOT,config,state):
++            seconds=min(seconds,experiment['max_compute_seconds']-sum(charged_attempt_seconds(run.name,a,state) for a in attempts))
+         from ptcg_lab.active_clock import validate_local as validate_active_clock,local_credit
+         use_active_clock=validate_active_clock(ROOT,config,state)
+         if use_active_clock:
+--- a/ptcg_lab/shared_server_safety.py
++++ b/ptcg_lab/shared_server_safety.py
+@@ -130,6 +130,24 @@
+             from .remote_lease import validate_no_unreconciled_remote
+             parent=Path(root)/'runs'/config['existing_restore_source']['run_id']
+             validate_no_unreconciled_remote(root,{'remote_job':read_json(parent/'remote-job.json')})
++            return
++        if config.get('framework_v2_acceptance'):
++            from .framework_v2_scope import admit
++            receipt=admit(root,config,state)
++            if not receipt or config.get('engineering_only') is not True or config.get('no_training_updates') is not True or config.get('workers')!=1:
++                raise RuntimeError('V2 route must be a registered zero-science engineering payload')
++            if config.get('gpu_index') is not None or config.get('gpu_uuid') is not None:raise RuntimeError('First v2 acceptance hides GPU')
++            environment=_evidence(root,receipt['actual_environment_evidence'])
++            if not environment.get('complete') or not environment.get('remote_environment_installed_and_cpu_smoke_verified'):
++                raise RuntimeError('Actual complete private server environment required for v2 CPU gate')
++            parent=_evidence(root,config['parent_terminal_evidence']);source=config['existing_restore_source']
++            from .systemd_job import terminal,identity
++            if (parent.get('run_id'),parent.get('lease_epoch'),parent.get('identity'))!=(source['run_id'],source['lease_epoch'],source['identity']):
++                raise RuntimeError('V2 parent terminal lease/identity differs')
++            props=parent.get('service_properties',{})
++            if (not terminal(props) or identity(props,parent.get('host_boot_id'))!=source['identity']
++                    or any(props.get(k)!=v for k,v in {'Result':'success','ExecMainStatus':'0','ControlGroup':''}.items())):
++                raise RuntimeError('V2 original parent invocation is not terminal')
+             return
+         if config.get('check_variant')=='journal_io':
+             if kind!='remote_training_check' or config.get('engineering_only') is not True or config.get('no_training_updates') is not True:
+--- /dev/null
++++ b/ptcg_lab/framework_v2_scope.py
+@@ -0,0 +1,76 @@
++"""Sole-controller registered CPU engineering scope; old runs stay unchanged.
++
++Install as ptcg_lab/framework_v2_scope.py only with the generated route patch.
++The engineering candidate itself cannot create the required state/receipt.
++"""
++import hashlib
++import json
++import math
++from pathlib import Path
++
++def _sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
++def _read(path):return json.loads(Path(path).read_text(encoding='utf-8'))
++def _inside(root,name):
++    root=Path(root).resolve();relative=Path(name)
++    if relative.is_absolute() or '..' in relative.parts:raise ValueError('Absolute/traversing scope input')
++    p=root
++    for part in relative.parts:
++        p=p/part
++        if p.is_symlink() or getattr(p,'is_junction',lambda:False)():raise ValueError('Linked scope input')
++    if not p.resolve().is_relative_to(root):raise ValueError('Scope input escaped project')
++    return p
++
++def admit(root,config,state):
++    spec=config.get('framework_v2_acceptance')
++    if spec is None:return False
++    if config.get('job_kind')!='remote_training_check' or config.get('check_variant')!='journal_io':raise ValueError('V2 route is CPU checkpoint engineering only')
++    if config.get('hypothesis_id') or config.get('TR11_attempt_authorization') or config.get('active_clock'):raise ValueError('Independent engineering cannot borrow a scientific phase')
++    source=config.get('existing_restore_source',{}).get('checkpoint_reference',{})
++    if (spec.get('full_parent_sha256'),spec.get('full_parent_bytes'))!=(source.get('sha256'),source.get('bytes')):raise ValueError('Full parent differs from the accepted original recovery source')
++    if spec.get('engineering_only') is not True or spec.get('kind')!='checkpoint_difference' or spec.get('write_read_MiB_per_second')!=4:raise ValueError('Unreviewed engineering kind/rate')
++    registry=state.get('engineering_scopes',{}).get('framework_efficiency_v2')
++    if not registry or registry.get('active') is not True:raise ValueError('Sole controller has not activated v2 engineering scope')
++    if registry.get('user_stop') or registry.get('completed') or state.get('current_user_pause') or (Path(root)/'research/autonomy/STOP').exists():raise ValueError('User stop/pause or engineering goal completed')
++    path=_inside(root,registry['receipt_path'])
++    if _sha(path)!=registry['receipt_sha256']:raise ValueError('Registered engineering receipt changed')
++    receipt=_read(path)
++    if receipt.get('engineering_only') is not True or receipt.get('TR12_resume') is not False or receipt.get('new_scientific_training') is not False:raise ValueError('Scope would reopen scientific training')
++    if receipt.get('candidate_manifest_sha256')!=spec.get('candidate_manifest_sha256'):raise ValueError('Candidate differs from controller registration')
++    manifest_path=_inside(root,spec['candidate_manifest_path'])
++    if _sha(manifest_path)!=spec['candidate_manifest_sha256']:raise ValueError('Candidate delivery changed')
++    manifest=_read(manifest_path)
++    targets=manifest.get('integration_targets',{})
++    expected={'scripts/run_experiment.py','ptcg_lab/server_trial.py','ptcg_lab/server_trial_agent.py','ptcg_lab/server_trial_worker.py','ptcg_lab/shared_server_safety.py','ptcg_lab/framework_v2_scope.py'}
++    if set(targets)!=expected:raise ValueError('Complete integration target hashes missing')
++    for name,digest in targets.items():
++        if _sha(_inside(root,name))!=digest:raise ValueError('Installed route differs from reviewed patch')
++    for name,ref in manifest['source_files'].items():
++        if _sha(_inside(root,name))!=ref:raise ValueError('Registered source changed: '+name)
++    if receipt.get('workload_sha256')!=hashlib.sha256(json.dumps(spec,sort_keys=True,separators=(',',':')).encode()).hexdigest():raise ValueError('Exact finite engineering workload changed')
++    return receipt
++
++def validate_stage(root,config,state,research,final,new=True,run_id=None):
++    receipt=admit(root,config,state)
++    if not receipt:return False
++    if research or final:raise ValueError('Engineering scope cannot claim scientific or final-evaluation volume')
++    if not new and run_id:
++        path=Path(root)/'runs'/run_id/'attempts.json'
++        attempts=_read(path) if path.exists() else []
++        if attempts and attempts[-1]['exit_code']:
++            mitigation=state['engineering_scopes']['framework_efficiency_v2'].get('mitigations',{}).get(run_id)
++            if not mitigation or mitigation['prior_attempt']!=attempts[-1]['attempt']:raise ValueError('Failure diagnosis/mitigation must precede retry')
++            if _sha(_inside(root,mitigation['path']))!=mitigation['sha256']:raise ValueError('Mitigation evidence changed')
++    return True
++
++def record_registration(root,config,state,research,final,run_id):
++    if not validate_stage(root,config,state,research,final,True,run_id):return False
++    row=state['engineering_scopes']['framework_efficiency_v2'];runs=row.setdefault('run_ids',[])
++    if run_id not in runs:runs.append(run_id)
++    return True
++
++def seconds(root,config,state,requested):
++    if not admit(root,config,state):return None
++    if not isinstance(requested,(int,float)) or not math.isfinite(requested) or requested<=0:raise ValueError('Finite positive engineering measurement window required')
++    # No historical cumulative-hour, phase-hour, raw or attempt ceiling is
++    # subtracted. This finite measurement endpoint still bounds this payload.
++    return float(requested)

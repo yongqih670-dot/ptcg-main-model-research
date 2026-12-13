@@ -1,0 +1,33 @@
+--- v23/round_controller.py
++++ v24/round_controller.py
+@@ -1,5 +1,14 @@
+ """Exactly four serial cases. Report-only resume never repeats a GPU."""
+ import argparse,datetime,json,pathlib,subprocess,sys,time
++# The production entry, not the test harness, owns the dependency bootstrap.
++import os
++_ENTRY_ROOT=pathlib.Path(__file__).resolve().parent
++_ENTRY_PROJECT=_ENTRY_ROOT.parents[4]
++if __name__=='__main__':
++ os.environ['CUDA_VISIBLE_DEVICES']=''
++ if len(sys.argv)<2 or sys.argv[1] not in ['--cpu-control-check','--cpu-control-serve']:
++  raise SystemExit('CPU_ONLY_CAPABILITY: this delivery cannot launch GPU, SSH, science or B cases')
++sys.path.insert(0,str(_ENTRY_PROJECT))
+ from round_scope import ROOT,PROJECT,read,sha,save,authority,protocol_check,latch
+ from accounting import available,snapshot
+ from case_evidence import validate_gpu,complete_required
+@@ -92,6 +101,7 @@
+  if (ROOT/'reports/STOP_LOSS.json').exists():raise RuntimeError('No stopped-round restart')
+ 
+ def main():
++ raise PermissionError('CPU_ONLY_CAPABILITY: legacy GPU dispatch disabled in this delivery')
+  parser=argparse.ArgumentParser();parser.add_argument('--resume-report-only',action='store_true');parser.add_argument('--resume-admission-only',action='store_true');parser.add_argument('--report-tool',type=pathlib.Path,default=ROOT/'reports/report-tools/v1.py');parser.add_argument('--final-report-tool',type=pathlib.Path,default=ROOT/'reports/report-tools/final-v1.py');args=parser.parse_args();authority()
+  if args.resume_admission_only and args.resume_report_only:raise ValueError('One exact resume role')
+  if not (ROOT/'reports/preparation-controller-admin.json').exists():save(ROOT/'reports/preparation-controller-admin.json',{'aggregation_id':'framework-v23-controller-admin','kind':'CPU','charged_seconds':60,'method':'Conservative once-only controller registration/timer/freeze/administration allowance, no GPU waiting charged CPU','science_credit':0})
+@@ -175,4 +185,6 @@
+    marker=read(active/'CASE_REQUIRED_COMPLETE.json');latch(ROOT,marker['case'],'Outside-primary report exception: '+str(error))
+   if not completed and not (ROOT/'reports/STOP_LOSS.json').exists():save(ROOT/'reports/STOP_LOSS.json',{'status':'INVALID_STOP_LATER_GPU','type':type(error).__name__,'first_error':str(error),'no_GPU_retry_or_replacement_round':True,'science_credit':0})
+   save(ROOT/'reports'/('executor-error-'+str(len(list((ROOT/'reports').glob('executor-error-*.json')))).zfill(3)+'.json'),{'type':type(error).__name__,'first_error':str(error),'classification':category,'report_only_reconstruction_eligible':completed,'no_automatic_GPU_retry':True});snapshot(False);raise
+-if __name__=='__main__':main()
++if __name__=='__main__':
++ from cpu_control_entry import dispatch
++ dispatch(sys.argv[1:])

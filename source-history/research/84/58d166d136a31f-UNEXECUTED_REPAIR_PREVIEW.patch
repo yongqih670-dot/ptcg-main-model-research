@@ -1,0 +1,20 @@
+--- a/cpu_integration.py
++++ b/cpu_integration.py
+@@ -10,6 +10,8 @@
+ from archive_protocol import digest
+ from serial_case_archive import export_plan
+ from streaming_trace import replay_stream
++import monitor_session as forward_monitor
++assert pathlib.Path(forward_monitor.__file__).resolve()==ROOT/'monitor_session.py', 'Wrong monitor source imported'
+ 
+ XML='<nvidia_smi_log><driver_version>615.71.09</driver_version><gpu><uuid>GPU-00000000-0000-0000-0000-12b9377cbe7e</uuid><product_name>NVIDIA GeForce RTX 4090 D</product_name><fb_memory_usage><total>49140 MiB</total><free>49000 MiB</free></fb_memory_usage><processes></processes></gpu></nvidia_smi_log>'
+ INNER=r'''
+@@ -128,7 +130,7 @@
+         self.assertNotEqual(classify({**e,'complete_originals_and_ACKs':False}),'A_HOLD_REPORT_RECONSTRUCTION_ONLY')
+         from case_evidence import complete_required
+         raw={'summary':{}};tmp=ROOT/'reports'/('timer-'+uuid.uuid4().hex);tmp.mkdir()
+-        case=tmp/'case-0';case.mkdir()
++        (tmp/'reports').mkdir();case=tmp/'reports/case-0';case.mkdir()
+         save(case/'COMPLETE_ORIGINAL_CATALOG.json',{'census_exact':True,'all_original_server_bytes_freshly_hashed':True,'all_exact_local_original_bytes_verified':True})
+         save(case/'CPU_ARCHIVE_COST.json',{'status':'PASS','terminal_proven':True,'charged_seconds':7});save(case/'VERIFIED_ORIGINALS.json',{})
+         save(tmp/'PERFORMANCE_PROTOCOL.json',{});save(tmp/'stdout.json',{});save(tmp/'receipt.json',{'charged_seconds':10})

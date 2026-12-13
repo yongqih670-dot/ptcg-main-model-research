@@ -1,0 +1,175 @@
+--- a/ptcg_lab/framework_v2_scope.py
++++ b/ptcg_lab/framework_v2_scope.py
+@@ -26,8 +26,8 @@
+     if config.get('job_kind')!='remote_training_check' or config.get('check_variant')!='journal_io':raise ValueError('V2 route is CPU checkpoint engineering only')
+     if config.get('hypothesis_id') or config.get('TR11_attempt_authorization') or config.get('active_clock'):raise ValueError('Independent engineering cannot borrow a scientific phase')
+     source=config.get('existing_restore_source',{}).get('checkpoint_reference',{})
+-    if (spec.get('full_parent_sha256'),spec.get('full_parent_bytes'))!=(source.get('sha256'),source.get('bytes')):raise ValueError('Full parent differs from the accepted original recovery source')
+-    if spec.get('engineering_only') is not True or spec.get('kind')!='checkpoint_difference' or spec.get('write_read_MiB_per_second')!=4:raise ValueError('Unreviewed engineering kind/rate')
++    if spec.get('kind')=='checkpoint_difference' and (spec.get('full_parent_sha256'),spec.get('full_parent_bytes'))!=(source.get('sha256'),source.get('bytes')):raise ValueError('Full parent differs from the accepted original recovery source')
++    if spec.get('engineering_only') is not True or spec.get('kind') not in ('checkpoint_difference','fixed_replay_comparison') or spec.get('write_read_MiB_per_second')!=4:raise ValueError('Unreviewed engineering kind/rate')
+     registry=state.get('engineering_scopes',{}).get('framework_efficiency_v2')
+     if not registry or registry.get('active') is not True:raise ValueError('Sole controller has not activated v2 engineering scope')
+     if registry.get('user_stop') or registry.get('completed') or state.get('current_user_pause') or (Path(root)/'research/autonomy/STOP').exists():raise ValueError('User stop/pause or engineering goal completed')
+@@ -37,6 +37,15 @@
+     if receipt.get('engineering_only') is not True or receipt.get('TR12_resume') is not False or receipt.get('new_scientific_training') is not False:raise ValueError('Scope would reopen scientific training')
+     if type(spec.get('engineering_window_seconds')) is not int or spec['engineering_window_seconds']<=100 or receipt.get('engineering_window_seconds')!=spec['engineering_window_seconds']:
+         raise ValueError('Controller engineering measurement window changed')
++    if spec['kind']=='fixed_replay_comparison':
++        proof=receipt['CPU_acceptance_evidence'];p=_inside(root,proof['path'])
++        if _sha(p)!=proof['sha256']:raise ValueError('Passed CPU gate changed')
++        accepted=_read(p)
++        if accepted.get('full_state_exact') is not True or accepted.get('actual_exit_code')!=0 or accepted.get('pending_decisions')!=104:
++            raise ValueError('Complete real CPU recovery gate absent')
++        if spec.get('case') not in ('baseline4','candidate4') or spec.get('repeat') not in (0,1):raise ValueError('Unregistered performance case')
++        if config.get('no_training_updates') is not False or config.get('new_scientific_training') is not False or config.get('disposable_engineering_replay') is not True:
++            raise ValueError('Replay optimizer updates must be honestly classified as engineering')
+     if receipt.get('candidate_manifest_sha256')!=spec.get('candidate_manifest_sha256'):raise ValueError('Candidate differs from controller registration')
+     manifest_path=_inside(root,spec['candidate_manifest_path'])
+     if _sha(manifest_path)!=spec['candidate_manifest_sha256']:raise ValueError('Candidate delivery changed')
+@@ -77,3 +86,18 @@
+     # subtracted. This finite measurement endpoint still bounds this payload.
+     if requested>config['framework_v2_acceptance']['engineering_window_seconds']:raise ValueError('Requested window exceeds bound workload receipt')
+     return float(requested)
++
++
++def upload_inputs(root,config,state):
++    receipt=admit(root,config,state);spec=config['framework_v2_acceptance']
++    if not receipt or spec['kind']!='fixed_replay_comparison':raise ValueError('Exact replay admission absent')
++    if spec.get('input_source_job'):return {},[]
++    p=_inside(root,spec['upload_list_path'])
++    if _sha(p)!=spec['upload_list_sha256']:raise ValueError('Pinned missing-only upload list changed')
++    sources={};mapping=[]
++    for row in _read(p):
++        path=_inside(root,row['local_path'])
++        if path.stat().st_size!=row['bytes'] or _sha(path)!=row['sha256']:raise ValueError('Recovered raw input differs')
++        sources[row['sha256']]=path
++        mapping.append({k:row[k] for k in ['path','sha256','bytes']})
++    return sources,mapping
+--- a/ptcg_lab/server_trial.py
++++ b/ptcg_lab/server_trial.py
+@@ -76,6 +76,15 @@
+         worker=(project/'research/autonomy/engineering/framework-v2-server-20261029/server_checkpoint_acceptance.py').read_text(encoding='utf-8')
+         worker=worker.replace('from fo_v2.','from .fo_v2.')
+         files['ptcg_lab/framework_v2_checkpoint.py']=worker.encode()
++        if config['framework_v2_acceptance']['kind']=='fixed_replay_comparison':
++            # This exact CPU-only path does not execute the native/GPU roles.
++            for name in ('train_ppo.py','rl_sampling.py','rl_collector.py','rl_engine_worker.py','rl_league.py','sampling_parity.py','scientific_resume.py','hybrid_continue.py','hybrid_credit_analysis.py','volume_extension.py','volume_tail.py','continuous_mainline.py','continuous_archive_accept.py','cpu_sampling_scope.py','fresh_experiment.py','gradient_diagnostic.py','gpu_restore.py','framework_v2_checkpoint.py'):
++                files.pop('ptcg_lab/'+name,None)
++            for p in (work/'source/fo_v2').glob('*.py'):files['ptcg_lab/fo_v2/'+p.name]=p.read_bytes()
++            directory=project/'research/autonomy/engineering/framework-v2-server-20261029'
++            files['ptcg_lab/framework_v2_performance.py']=(directory/'server_performance_replay.py').read_bytes()
++            files['ptcg_lab/framework_v2_network.py']=(directory/'server_network_archive.py').read_bytes()
++            files['ptcg_lab/archive_outbox.py']=(directory/'server_archive_outbox.py').read_bytes()
+     return files
+ 
+ 
+@@ -360,6 +369,12 @@
+         admit(project,config,read_json(project/'research/autonomy/state.json'))
+         manifest['framework_v2_acceptance']=config['framework_v2_acceptance']
+         manifest['framework_v2_approved']=True
++        if config['framework_v2_acceptance']['kind']=='fixed_replay_comparison':
++            from .framework_v2_scope import upload_inputs
++            originals,mapping=upload_inputs(project,config,read_json(project/'research/autonomy/state.json'))
++            manifest.update(files=[{'file':digest+'.blob','sha256':digest,'bytes':path.stat().st_size} for digest,path in originals.items()],
++                file_map=mapping,online_archive_enabled=True,archive_storage_codec='gzip',
++                no_training_updates=False,new_scientific_training=False,disposable_engineering_replay=True)
+     from .resource_profile import bind_manifest
+     manifest=bind_manifest(project,config,manifest)
+     if authorized_TR12:
+@@ -532,8 +547,13 @@
+                     if manifest.get('continuous_archive_reuse'):archive_small('archive-reuse-audit.json','archive-reuse-audit.json')
+                     elif mode=='live_archive_check':archive_small('archive-live-audit.json','archive-live-audit.json')
+                     if manifest.get('framework_v2_acceptance'):
+-                        archive_small('framework-v2-result.json','framework-v2-result.json')
+-                        archive_small('framework-v2-fresh-result.json','framework-v2-fresh-result.json')
++                        if manifest['framework_v2_acceptance']['kind']=='fixed_replay_comparison':
++                            archive_small('framework-v2-performance-warm.json','framework-v2-performance-warm.json',maximum=2*2**20)
++                            archive_small('framework-v2-performance-cold.json','framework-v2-performance-cold.json')
++                            if manifest['framework_v2_acceptance'].get('prior_CPU_recovery'):archive_small('framework-v2-prior-CPU-archive.json','framework-v2-prior-CPU-archive.json')
++                        else:
++                            archive_small('framework-v2-result.json','framework-v2-result.json')
++                            archive_small('framework-v2-fresh-result.json','framework-v2-fresh-result.json')
+                     if mode=='journal_io_check' and not manifest.get('framework_v2_acceptance'):
+                         for name in ['journal-io-audit.json','resource-journal-profile.json']:
+                             archive_small(name,name)
+--- a/ptcg_lab/server_trial_agent.py
++++ b/ptcg_lab/server_trial_agent.py
+@@ -98,8 +98,10 @@
+                 if spec:
+                     if (engineering_preview.get('framework_v2_approved') is not True
+                             or engineering_preview.get('engineering_only') is not True
+-                            or engineering_preview.get('no_training_updates') is not True
+-                            or spec.get('kind')!='checkpoint_difference' or spec.get('write_read_MiB_per_second')!=4
++                            or spec.get('kind') not in ('checkpoint_difference','fixed_replay_comparison')
++                            or (spec['kind']=='checkpoint_difference' and engineering_preview.get('no_training_updates') is not True)
++                            or (spec['kind']=='fixed_replay_comparison' and engineering_preview.get('new_scientific_training') is not False)
++                            or spec.get('write_read_MiB_per_second')!=4
+                             or type(spec.get('engineering_window_seconds')) is not int or spec['engineering_window_seconds']<=100
+                             or p.get('gpu_index') is not None or p.get('gpu_uuid') is not None):
+                         raise ValueError('Exact controller engineering window absent')
+@@ -207,9 +209,9 @@
+             if self.manifest.get('framework_v2_acceptance'):
+                 spec=self.manifest['framework_v2_acceptance']
+                 if (p['mode']!='journal_io_check' or self.manifest.get('framework_v2_approved') is not True
+-                        or spec.get('engineering_only') is not True or spec.get('kind')!='checkpoint_difference'
++                        or spec.get('engineering_only') is not True or spec.get('kind') not in ('checkpoint_difference','fixed_replay_comparison')
+                         or spec.get('write_read_MiB_per_second')!=4):raise ValueError('V2 engineering role differs')
+-                expected=2*sum(r['bytes'] for r in spec['required_references'])+spec['full_parent_bytes']+386*2**20
++                expected=spec['expected_minimum_growth_bytes'] if spec['kind']=='fixed_replay_comparison' else 2*sum(r['bytes'] for r in spec['required_references'])+spec['full_parent_bytes']+386*2**20
+                 if type(spec.get('forecast_growth_bytes')) is not int or spec['forecast_growth_bytes']<expected:raise ValueError('V2 full transaction/canonical-path reserve missing')
+                 self.admit(root,spec['forecast_growth_bytes']);self.reserved_future=spec['forecast_growth_bytes']
+                 self.ticket['framework_v2_approved']=True
+--- a/ptcg_lab/server_trial_worker.py
++++ b/ptcg_lab/server_trial_worker.py
+@@ -250,6 +250,27 @@
+             metrics={'at':utcnow(),'complete':True,'engineering_only':True,'CPU_sampler_actual_acceptance_passed':True,
+                 'audit':report,'fresh_CPU_process':fresh,'engine':engine,'training_updates_executed':0,
+                 'model_selection_forbidden':True,'promotion_eligible':False}
++        elif mode=='journal_io_check' and manifest.get('framework_v2_acceptance',{}).get('kind')=='fixed_replay_comparison':
++            if ticket.get('framework_v2_approved') is not True:raise ValueError('Performance case not admitted')
++            spec=manifest['framework_v2_acceptance']
++            command=[python,'-B','-m','ptcg_lab.framework_v2_performance','--ticket',str(ticket_path),'--case',spec['case'],'--repeat',str(spec['repeat'])]
++            began=time.monotonic();execute(command,deadline-100);warm_elapsed=time.monotonic()-began
++            began=time.monotonic();execute(command+['--cold'],deadline-80);cold_elapsed=time.monotonic()-began
++            warm=read_json(job/'framework-v2-performance-warm.json');cold=read_json(job/'framework-v2-performance-cold.json')
++            if not warm.get('complete') or not cold.get('complete') or not cold.get('passed') or not cold.get('two_complete_points') or warm.get('successful_first_epoch_decisions')!=8203 or warm.get('complete_BO3')!=48:
++                raise ValueError('Fixed same-workload replay or full cold recovery failed')
++            metrics={'at':utcnow(),'complete':True,'engineering_only':True,'framework_v2_fixed_replay_accepted':True,
++                'case':spec['case'],'repeat':spec['repeat'],'scientific_decision_credit':0,
++                'disposable_engineering_PPO_updates':1,'new_scientific_training_updates':0,
++                'actual_warm_subprocess_seconds':warm_elapsed,'actual_cold_subprocess_seconds':cold_elapsed,
++                'same_input_ready_worker_plus_cold_seconds':warm_elapsed+cold_elapsed-warm['prior_CPU_archive_seconds_excluded_from_comparison'],
++                'shared_prior_CPU_archive_seconds':warm['prior_CPU_archive_seconds_excluded_from_comparison'],
++                'final_model_optimizer_digest':warm['final_model_optimizer_digest'],'final_RNG_digest':warm['final_RNG_digest'],
++                'complete_BO3':48,'successful_first_epoch_decisions':8203,
++                'full_state_exact_restore':warm['full_state_exact_restore'],'two_cold_points_exact':cold['two_complete_points'],
++                'maximum_reliable_commit_gap_seconds':warm['maximum_reliable_commit_gap_seconds'],
++                'phases_seconds':warm['phases_seconds'],'transport':warm['transport'],
++                'model_selection_forbidden':True,'promotion_eligible':False,'GPU_AMP_native_parallel_acceptance':False}
+         elif mode=='journal_io_check' and manifest.get('framework_v2_acceptance'):
+             if ticket.get('framework_v2_approved') is not True:raise ValueError('V2 route not admitted')
+             command=[python,'-B','-m','ptcg_lab.framework_v2_checkpoint','--ticket',str(ticket_path)]
+--- a/ptcg_lab/shared_server_safety.py
++++ b/ptcg_lab/shared_server_safety.py
+@@ -134,7 +134,7 @@
+         if config.get('framework_v2_acceptance'):
+             from .framework_v2_scope import admit
+             receipt=admit(root,config,state)
+-            if not receipt or config.get('engineering_only') is not True or config.get('no_training_updates') is not True or config.get('workers')!=1:
++            if not receipt or config.get('engineering_only') is not True or config.get('workers')!=1 or (config['framework_v2_acceptance']['kind']=='checkpoint_difference' and config.get('no_training_updates') is not True):
+                 raise RuntimeError('V2 route must be a registered zero-science engineering payload')
+             if config.get('gpu_index') is not None or config.get('gpu_uuid') is not None:raise RuntimeError('First v2 acceptance hides GPU')
+             environment=_evidence(root,receipt['actual_environment_evidence'])
+--- a/scripts/run_experiment.py
++++ b/scripts/run_experiment.py
+@@ -396,7 +396,8 @@
+         if args.stop_after_new_series:
+             command+=['--stop-after-new-series',str(args.stop_after_new_series)]
+         atomic_json(run/f'command-{attempt_id:02d}.json',{'argv':command,'cwd':str(run/'source')})
+-        state.update(status='running',active_run_id=run.name,updated_at=utcnow())
++        scientific_status=state['status'] if framework_admit(ROOT,config,state) else 'running'
++        state.update(status=scientific_status,active_run_id=run.name,updated_at=utcnow())
+         atomic_json(state_path,state)
+         base_hours=state['budget_used'][budget_key]
+         start=time.monotonic(); reason='completed'; storage_checked=start

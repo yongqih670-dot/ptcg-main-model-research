@@ -1,0 +1,110 @@
+"""Reviewed rule notebook adapter, deliberately without native search access.
+
+This is not a sandbox for arbitrary Python. Only audited sources are admitted.
+The single-threaded BO3 runner restores cwd/sys.path after each call.
+"""
+import atexit
+import contextlib
+import importlib.util
+import os
+import random
+import sys
+from pathlib import Path
+
+from .agents import ProtocolAgent
+from .io import sha256
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@contextlib.contextmanager
+def working_directory(path):
+    old, old_path = Path.cwd(), sys.path.copy()
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(old)
+        sys.path[:] = old_path
+
+
+def install_public_api():
+    from . import public_cg
+    from .public_cg import api, sim, utils
+    for name, module in [('cg', public_cg), ('cg.api', api), ('cg.sim', sim), ('cg.utils', utils)]:
+        existing = sys.modules.get(name)
+        if existing is not None and existing is not module:
+            raise RuntimeError('Conflicting cg import: a second native runtime is not permitted')
+        sys.modules[name] = module
+
+
+class PublicRuleAgent(ProtocolAgent):
+    def __init__(self, spec, seat, seed):
+        self.spec = spec
+        self.folder = (ROOT / spec['path']).resolve()
+        if ROOT not in self.folder.parents:
+            raise ValueError('Agent path must be inside frozen source root')
+        deck = list(map(int, (self.folder / 'deck.csv').read_text(encoding='utf-8-sig').split()))
+        super().__init__('first', deck, seat, seed)
+        self.name = spec['id']
+        self.module = None
+        self.current_round = None
+        self.seed = seed
+        self.identity = {'id': self.name, 'code_sha256': sha256(self.folder / 'main.py'),
+                         'deck_sha256': sha256(self.folder / 'deck.csv'),
+                         'adapter': 'public_metadata_only_round_reset_v1',
+                         'parameters': spec.get('parameters', {})}
+
+    def load(self):
+        self.close()
+        if self.spec.get('lineage') == 'cggonzalezsc_lucario' and any(
+                os.environ.get(k) for k in ('QCOL_OUT', 'QCOL_RIVDECK', 'Q_STATS_FILE')):
+            raise RuntimeError('Offline oracle/collection environment is forbidden')
+        install_public_api()
+        module_spec = importlib.util.spec_from_file_location(f'ptcg_policy_seat_{self.seat}', self.folder / 'main.py')
+        module = importlib.util.module_from_spec(module_spec)
+        with working_directory(self.folder):
+            module_spec.loader.exec_module(module)
+        self.module = module
+        # The Lucario runtime ships disabled collection/search code. Disallow its
+        # opt-in environment switches instead of ever exposing hidden truth.
+        if self.spec.get('lineage') == 'cggonzalezsc_lucario':
+            if module._Q_COLLECT or module._Q_MODE != 'policy':
+                raise RuntimeError('Only the public observation policy mode is permitted')
+        if getattr(module, 'random', None) is random:
+            module.random = random.Random(self.seed + (self.current_round or 0))
+        for key, value in self.spec.get('parameters', {}).items():
+            if key not in ('_Q_ON', '_Q_MARGIN', '_R19_B_ON') or not hasattr(module, key):
+                raise ValueError(f'Unreviewed policy parameter: {key}')
+            setattr(module, key, value)
+
+    def choose(self, obs):
+        round_id = (obs.get('current') or {}).get('round')
+        if self.module is None:
+            self.load()
+        elif round_id is not None and self.current_round is not None and round_id != self.current_round:
+            self.current_round = round_id
+            self.load()
+        if round_id is not None:
+            self.current_round = round_id
+        # Opaque engine serialization is unnecessary for these rules and is not exposed.
+        public = dict(obs)
+        public['search_begin_input'] = None
+        with working_directory(self.folder):
+            result = self.module.agent(public)
+        if obs.get('select') is None and result != self.deck:
+            raise ValueError('Policy deck differs from frozen deck.csv')
+        return result
+
+    def close(self):
+        if self.module is not None and hasattr(self.module, '_flush'):
+            atexit.unregister(self.module._flush)
+        self.module = None
+
+
+def create_agent(spec, fallback_deck, seat, seed):
+    if isinstance(spec, str):
+        return ProtocolAgent(spec, fallback_deck, seat, seed)
+    if spec['kind'] == 'public_rule':
+        return PublicRuleAgent(spec, seat, seed)
+    raise ValueError(f'Unknown policy kind: {spec["kind"]}')

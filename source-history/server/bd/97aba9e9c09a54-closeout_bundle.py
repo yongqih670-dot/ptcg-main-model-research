@@ -1,0 +1,32 @@
+"""Lossless full evidence bundle, independent original-byte hashes and ACK."""
+import json,os
+from pathlib import Path
+import runtime as r
+
+def archive_extras(work,backend,outbox,drain):
+ from ptcg_lab.io import atomic_json,sha256
+ names=['expected-0.pt','expected-1.pt','expected-state-0.json','expected-state-1.json',
+        'cold-0.json','cold-1.json','cold-0.stdout','cold-1.stdout','cold-0.stderr','cold-1.stderr',
+        'final-engineering-state.pt','full-update.json','recovery-v2.json','framework-v2-cadence.jsonl',
+        'league.json','TR17-selfplay-snapshot-audit.json','TR17-real-input-parity.json',
+        'native-replay.json','frozen-batch-schedule.json','ticket.json','reliable-ACK.json',
+        'instrumentation-calibration.json','phase-timing-main.json']
+ names=sorted(set(names)|{p.name for p in work.iterdir() if p.is_file() and p.name not in ('capacity.json','writer.lock','extra-evidence-manifest.json')})
+ files={name:{'bytes':(work/name).stat().st_size,'sha256':sha256(work/name)} for name in names}
+ atomic_json(work/'extra-evidence-manifest.json',{'schema':1,'run_id':work.name,'files':files,'science_credit':0})
+ names.append('extra-evidence-manifest.json')
+ references={}
+ for name in names:
+  path=work/name;size=path.stat().st_size
+  if not 0<size<=128*2**20:
+   if size==0:continue  # Empty stdout/stderr retained by manifest's exact hash.
+   raise ValueError('Original128MiB archive object bound exceeded')
+  def write(stream):
+   with backend.objects.reader.open(path) as source:
+    while data:=source.read(2**20):r.guard(60);stream.write(data)
+  ref=backend.objects.put(write,size,'data')
+  if ref['sha256']!=sha256(path):raise ValueError('Closeout original byte hash differs')
+  references[name]=ref;outbox.queue(ref['path'],ref['sha256'])
+ result=drain(outbox)
+ result.update(original_file_references=references,files=files,lossless_original_bytes=True,empty_files_proven_by_manifest=True)
+ return result

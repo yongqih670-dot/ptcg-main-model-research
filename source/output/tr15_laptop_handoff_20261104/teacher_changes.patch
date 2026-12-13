@@ -1,0 +1,1295 @@
+diff --git a/configs/development/history-zone-gru.json b/configs/development/history-zone-gru.json
+new file mode 100644
+index 0000000..02b3fe9
+--- /dev/null
++++ b/configs/development/history-zone-gru.json
+@@ -0,0 +1,21 @@
++{
++  "configuration_overlay_only": true,
++  "description": "Apply one ablation to a newly frozen full training config. No runtime/budget/parent credentials are supplied here.",
++  "ablations": {
++    "history_only": {},
++    "history_zone": {"zone_readout": true, "memory_size": 0, "heads": 4},
++    "history_zone_gru": {"zone_readout": true, "memory_size": 128, "heads": 4}
++  },
++  "model_extensions": {"zone_readout": true, "memory_size": 128, "heads": 4},
++  "league": {
++    "weights": {
++      "fixed_diverse": 0.0,
++      "historical_learner": 0.2,
++      "latest_frozen_learner": 0.8,
++      "weakness_training_opponents": 0.0
++    },
++    "history_window": 8,
++    "history_startup": "latest_frozen_learner"
++  },
++  "ppo": {"recurrent_replay_tolerance": 0.0001}
++}
+diff --git a/docs/HISTORY_ZONE_GRU.md b/docs/HISTORY_ZONE_GRU.md
+new file mode 100644
+index 0000000..897cc2b
+--- /dev/null
++++ b/docs/HISTORY_ZONE_GRU.md
+@@ -0,0 +1,60 @@
++# 历史联赛、分区读出与 GRU 开发分支
++
++分支：`codex/history-zone-gru`。这是基于当前主线的可选研究实现，未改变冻结的 TR12/TR13、framework v3 候选或 champion，未启动服务器任务。
++
++## 三项实现
++
++1. **历史 checkpoint 联赛**：沿用 `League` 的不可变快照和逐场哈希核验；新增严格混合权重检查、历史采样窗口及无历史时回退到最近冻结策略。示例为最近冻结策略 80%、历史 20%，历史均匀采样最近 8 个非当前快照。一场完整 BO3 内对手身份保持不变。窗口只限制采样，不删除任何恢复或归档依赖。
++2. **分区多头读出**：在继承 Transformer 输出上，分别读取己方场上、对方场上、己方手牌、公开/可推断资源区。使用现有 zone 和 owner 编码；不引入对手真实手牌、牌库顺序或隐藏奖赏牌。空区域用零哨兵避免全 mask 的 attention。两个动作指针继续对应原实体。
++3. **GRU**：每个玩家每小局独立维护状态，在每个非强制决策的首次选择更新一次；后续多选及 overflow chunk 共享本次记忆，强制选择不推进。Tracker 继续记录强制事件，小局结束重置，不跨 BO3 共享隐状态。它是决策时钟的可学习摘要，不替代精确牌数和持续效果追踪。
++
++Actor/value 新残差的最终输出层均为零初始化，初始 logits/value 与父模型一致；已有主干、卡牌/招式表示不修改。新分支同时读取候选类型、卡牌、招式、数值和实体指针，避免同指针的不同动作获得相同修正。所有开关由 `model_extensions` 显式指定，原配置不指定时保持旧路径；显式扩展必须至少启用 zone 或 GRU。
++
++## 训练及恢复语义
++
++GRU 模式不会随机打散小局内决策：只打乱完整小局的顺序，按决策预算打包；一场长小局可以超过 nominal minibatch，不截断、不沿用过期 hidden state。每次 PPO forward 从零记忆按当前权重完整重放，跨决策完整反传，多选 log probability 仍按原条件选择求和。新增从零连续的 `sequence_index`，在前向前拒绝中间漏步或乱序。小局奖励和 GAE 保持原设置。
++
++每次更新前必须复算完整合法动作分布、选中 logp 和 value；额外保存 `old_full_logp`。拒绝残缺、重复、打乱、混合版本的小局。完整序列进入首 epoch 的成功覆盖量沿用原计数，重复 epoch 不重复增加训练量。完整小局过大时可能 OOM；缩小 nominal minibatch 不保证容纳单场，不能静默改成截断训练。
++
++新结构从匹配父 `model.pt` 继承权重（保留 value 输出），**创建新的 Adam 和联赛**，不是原 TR13 完整状态的无缝续训；没有实现把旧 Adam 迁移到新增参数的功能。需要记录新研究血缘。扩展模型自身 checkpoint 保存模型选项、Adam、RNG、league/cursor/pending，后续按相同配置恢复；禁止借 resume 改结构。CPU 采样副本继承全部新增 tensor，构造不推进采样 RNG。进行中的 BO3 不作为恢复状态；仅完整轨迹提交。
++
++历史模型每场从新 Tracker 开始，记忆不写在共享模型实例上。league manifest 绑定模型语义，防止相同 tensor 形状但不同 attention heads 的模型混用。
++
++## 配置与入口
++
++`configs/development/history-zone-gru.json` 是 overlay，不是可直接开训的完整票据；训练器会拒绝直接执行它。将选定 ablation、league 设置并入新的完整配置，再冻结父权重哈希、源码、预算和评测。三组建议：
++
++| 组 | model_extensions | 对手 |
++|---|---|---|
++| history_only | 不设置 | 80% latest / 20% history |
++| history_zone | zone_readout=true，memory_size=0，heads=4 | 同上 |
++| history_zone_gru | zone_readout=true，memory_size=128，heads=4 | 同上 |
++
++先选一项变量做对照，不将三项同时开启后的成绩称为单项收益。原生引擎、私有权重、文本向量、服务器票据不在本次开发中生成或获取。
++
++实现已接入 `train_ppo`、CPU replica、冻结 league、更新前 parity，以及候选导出/部署验证打包。扩展候选使用 `kind=zone_memory_rl`，通过 `ZoneMemoryAgent` 显式重置并携带记忆，不能交给旧的无状态 adapter。schema 为 `zone-gru-v2`，checkpoint 内 tensor 标记绑定版本、zone、memory_size、heads；不兼容审查前 v1 的未训练开发快照。compact 新起点保存并哈希绑定扩展配置，其启动检查按实际完整键集核验；原 TR07/TR12 专用 resume fixture 不能用于新结构资格验收。打包不代表允许上传比赛或证明 CPU 时限通过。
++
++## 本地验证与局限
++
++运行 `python -B -m unittest tests.test_policy_extension_review tests.test_policy_extensions tests.test_fresh_compact tests.test_rl_resume tests.test_training_checkpoint tests.test_checkpoint_refs tests.test_rl_journal tests.test_critic_gradient_route tests.test_gradient_diagnostic tests.test_journal_policy_version tests.test_phase_timing tests.test_ppo_mapping -v`。
++
++新测试使用实际继承模型代码、公开元数据和合成的零文本通道/局面，不加载私有权重，不执行 native 对局。覆盖初始行为精确一致、空区/隐私/非法序列、条件多选与 65 候选、跨决策梯度、全分布复算、整局 minibatch、历史加载/篡改拒绝、CPU RNG、PPO 更新与下一步精确恢复、实际训练循环的合成 BO3 采集/提交/恢复，以及隔离进程的部署包模型加载。
++
++旧 `test_ppo_accounting.test_writer_delta_rejects_any_change_to_archive_or_checkpoint_logic` 依赖未公开的 `runs/...` 私有历史源码，在本公开克隆中因缺文件无法执行；未改断言或伪造历史材料。旧公开清单记录冻结发布的原字节，开发改动不能通过修改旧清单冒充原验收。
++
++尚未完成真实 CABT、CUDA、原始文本向量/父权重兼容、真实部署预算及强度验证；本地通过不代表提高胜率。新增 GRU 模型不能直接使用旧非序列 pending 尾部。正式实验前必须在新研究中进行相应验收。
++
++## 严格审查修复记录
++
++审查基线 `86e95d0`。先写反例确认失败，再修复，覆盖六类问题：
++
++| 问题 | 修复 |
++|---|---|
++| 新残差只有实体指针，同源/目标但不同卡牌/招式不能获得不同记忆修正 | 加入候选类型、CardVec、招式身份与选项数值投影，并验证不同记忆可改变相对概率 |
++| 同形状 attention heads 改动可被 state_dict 静默接受 | 新增持久化 schema tensor，加载时核对语义 |
++| 仅边界检查无法发现小局中间乱序/缺步 | 显式连续 sequence_index，在任何网络调用前核验 |
++| NaN 与误差比较会返回 false，旧 value/logp 可漏过审核 | 同时检查旧值、复算值与旧 logp 有限性；边界 flag 必须为 bool |
++| 恢复时可静默修改历史窗口或混合分布 | league manifest 绑定 weights/window/startup，拒绝更改 |
++| compact 初始化丢失模型配置，且恢复检查硬编码旧张量数 | 配置进入 origin hash 和 checkpoint，扩展检查实际完整键集，旧模型验收保持原限制 |
++
++额外验证使用真实 encoder/Tracker 的 65 选项输入、默认 256 宽/128 GRU 的前后向、隔离部署包经实际 agent 回调跨多个决策及小局重置。compact CUDA 探针在单测中使用显式合成 draws，不能当成真实 CUDA 验收。未修改原许可第三方源码，原 effects.py 的文件关闭 ResourceWarning 仍保留。
+diff --git a/ptcg_lab/fresh_compact.py b/ptcg_lab/fresh_compact.py
+index 9c21feb..84bff8c 100644
+--- a/ptcg_lab/fresh_compact.py
++++ b/ptcg_lab/fresh_compact.py
+@@ -10,7 +10,9 @@ from .rl_core import rng_state,restore_rng
+ 
+ 
+ def settings_identity(config):
+-    return canonical_hash({k:config[k] for k in ['hypothesis_id','parent_model_sha256','seed','target_decisions','ppo','league']})
++    settings={k:config[k] for k in ['hypothesis_id','parent_model_sha256','seed','target_decisions','ppo','league']}
++    if config.get('model_extensions'):settings['model_extensions']=config['model_extensions']
++    return canonical_hash(settings)
+ 
+ 
+ def initialize(output,config,model,optimizer):
+@@ -25,6 +27,7 @@ def initialize(output,config,model,optimizer):
+         raise ValueError('Fresh initialization cannot adopt an unregistered checkpoint')
+     value={'model':model.state_dict(),'optimizer':optimizer.state_dict(),'rng':rng_state(),
+         'version':0,'trained_decisions':0,'next_series_id':0,'updates':[]}
++    if config.get('model_extensions'):value['model_extensions']=config['model_extensions']
+     atomic_torch_save(output/'checkpoint.pt',value,replace=False);digest=sha256(output/'checkpoint.pt')
+     prefix={'schema_version':1,'origin_run_id':output.name,'archive_inventory_type':'fresh_empty_history',
+         'archive_inventory_sha256':canonical_hash([]),'origin_config_sha256':identity,
+@@ -36,7 +39,8 @@ def initialize(output,config,model,optimizer):
+     spec={'prefix_path':'archive-prefix.json','prefix_sha256':sha256(output/'archive-prefix.json'),
+         'initial_checkpoint_sha256':digest}
+     atomic_json(receipt,{'at':utcnow(),'origin_run_id':output.name,'settings_sha256':identity,'archive_restore':spec,
+-        'initialization':'Full original H002, fresh optimizer, zero terminal-history; no inherited TR04 data',
++        'initialization':('Extended parent weights, fresh optimizer, zero terminal-history' if config.get('model_extensions')
++                          else 'Full original H002, fresh optimizer, zero terminal-history; no inherited TR04 data'),
+         'no_rng_draw_or_optimizer_step':True})
+     return spec
+ 
+@@ -53,18 +57,24 @@ def audit_gpu_restart(output,model,optimizer,saved,gpu_uuid,bootstrap_only):
+     if saved['version']!=0 or saved['trained_decisions']!=0:
+         if bootstrap_only:raise ValueError('Bootstrap must precede every optimizer update')
+         return
+-    if len(saved['model'])!=127 or saved['optimizer']['state']:raise ValueError('Fresh full model/empty optimizer expected')
+-    if any(not torch.equal(value.cpu(),saved['model'][key]) for key,value in model.state_dict().items()):raise ValueError('Fresh full model restore differs')
++    current=model.state_dict();extended=hasattr(model,'options');count=len(current)
++    if extended:
++        from .policy_extensions import validate_options
++        if validate_options(saved.get('model_extensions'))!=model.options:raise ValueError('Fresh extension settings differ')
++    elif len(saved['model'])!=127:raise ValueError('Legacy fresh model coverage differs')
++    if set(current)!=set(saved['model']) or saved['optimizer']['state']:raise ValueError('Fresh full model/empty optimizer expected')
++    if any(not torch.equal(value.cpu(),saved['model'][key]) or not torch.isfinite(value).all() for key,value in current.items()):raise ValueError('Fresh full model restore differs')
+     if optimizer.state_dict()['param_groups']!=saved['optimizer']['param_groups']:raise ValueError('Fresh optimizer groups changed')
+     draws=_draws(saved['rng']);path=output/'fresh-gpu-reference.pt'
+     if bootstrap_only:
+-        atomic_torch_save(path,{'draws':draws,'gpu_uuid':gpu_uuid,'model_tensors':127},replace=False)
+-        atomic_json(output/'fresh-gpu-bootstrap.json',{'at':utcnow(),'complete':True,'model_tensors':127,
++        atomic_torch_save(path,{'draws':draws,'gpu_uuid':gpu_uuid,'model_tensors':count},replace=False)
++        atomic_json(output/'fresh-gpu-bootstrap.json',{'at':utcnow(),'complete':True,'model_tensors':count,
+             'optimizer_states':0,'gpu_uuid':gpu_uuid,'sampling_rng_restored_after_probe':True,'optimizer_steps':0})
+     else:
+         previous=load_torch(path,map_location='cpu',weights_only=False);a=previous['draws'];b=draws
+-        if previous['gpu_uuid']!=gpu_uuid or a['python']!=b['python'] or not np.array_equal(a['numpy'],b['numpy']) or not torch.equal(a['torch'],b['torch']) or not torch.equal(a['cuda'],b['cuda']):
++        if previous['model_tensors']!=count or previous['gpu_uuid']!=gpu_uuid or a['python']!=b['python'] or not np.array_equal(a['numpy'],b['numpy']) or not torch.equal(a['torch'],b['torch']) or not torch.equal(a['cuda'],b['cuda']):
+             raise ValueError('Fresh GPU process RNG or device differs')
+-        atomic_json(output/'fresh-gpu-restore.json',{'at':utcnow(),'complete':True,'model_tensors':127,'optimizer_states':0,
++        atomic_json(output/'fresh-gpu-restore.json',{'at':utcnow(),'complete':True,'model_tensors':count,'optimizer_states':0,
+             'same_GPU_fresh_process_rng_exact':True,'gpu_uuid':gpu_uuid,'optimizer_steps_before_restore':0,
+-            'full_H002_and_empty_optimizer_verified':True,'sampling_rng_restored_after_probe':True})
++            **({'full_extended_model_and_empty_optimizer_verified':True} if extended else {'full_H002_and_empty_optimizer_verified':True}),
++            'sampling_rng_restored_after_probe':True})
+diff --git a/ptcg_lab/policy_extensions.py b/ptcg_lab/policy_extensions.py
+new file mode 100644
+index 0000000..d31d1ac
+--- /dev/null
++++ b/ptcg_lab/policy_extensions.py
+@@ -0,0 +1,185 @@
++"""Opt-in blind zone readouts and decision-clock recurrent policy residuals.
++
++The inherited actor is unmodified. Zero output projections preserve its initial
++logits/value; hidden state belongs to one player and one game, never the model.
++"""
++import torch
++from torch import nn
++from types import SimpleNamespace
++
++
++VERSION = 'zone-gru-v2'
++# Stable v4 buffer zone IDs: own board, opposing board, own hand, resources.
++ZONE_GROUPS = ((1, 2), (3, 4), (5,), (7, 8, 9, 10, 11, 12, 13))
++
++
++def validate_options(options):
++    options = dict(options or {})
++    if set(options) - {'zone_readout', 'memory_size', 'heads'}:
++        raise ValueError('Unknown policy extension option')
++    result = dict(zone_readout=options.get('zone_readout', False),
++                  memory_size=options.get('memory_size', 0), heads=options.get('heads', 4))
++    if (type(result['zone_readout']) is not bool or type(result['memory_size']) is not int
++            or result['memory_size'] < 0 or type(result['heads']) is not int or result['heads'] < 1):
++        raise ValueError('Invalid policy extension options')
++    if not result['zone_readout'] and not result['memory_size']:
++        raise ValueError('Omit extensions for the unchanged history-only policy')
++    return result
++
++
++class ZoneMemoryPolicy(nn.Module):
++    def __init__(self, base, buffers, options):
++        super().__init__()
++        if base.critic_mode != 'blind':
++            raise ValueError('Extensions require a blind critic')
++        self.base = base
++        # Keep a serializable schema, not an imported Python module: frozen
++        # opponents and CPU replicas must be safely deepcopy-able.
++        self.b = SimpleNamespace(**{name:getattr(buffers,name) for name in
++            ('OFFSETS','MAX_OPTIONS','OPT_INT','OPT_F','MAX_TOKENS')})
++        self.options = validate_options(options)
++        self.recurrent = bool(self.options['memory_size'])
++        self.register_buffer('_extension_schema',torch.tensor([
++            2,int(self.options['zone_readout']),self.options['memory_size'],self.options['heads']],dtype=torch.int64))
++        width = base.d
++        if width % self.options['heads']:
++            raise ValueError('Readout heads must divide inherited width')
++        if self.options['zone_readout']:
++            self.zone_attention = nn.ModuleList([
++                nn.MultiheadAttention(width, self.options['heads'], dropout=0, batch_first=True)
++                for _ in ZONE_GROUPS])
++            self.zone_projection = nn.Linear(len(ZONE_GROUPS) * width, width, bias=False)
++        else:
++            self.zone_attention = nn.ModuleList()
++        if self.recurrent:
++            self.memory = nn.GRUCell(width, self.options['memory_size'])
++            self.memory_projection = nn.Linear(self.options['memory_size'], width, bias=False)
++        self.option_projection = nn.Linear(base.opt_type_emb.embedding_dim+base.d_c+
++            base.attack_id_emb.embedding_dim+self.b.OPT_F,width)
++        self.policy_residual = nn.Sequential(nn.Linear(3 * width, width), nn.GELU(), nn.Linear(width, 1))
++        self.value_residual = nn.Linear(width, 1)
++        nn.init.zeros_(self.policy_residual[-1].weight)
++        nn.init.zeros_(self.policy_residual[-1].bias)
++        nn.init.zeros_(self.value_residual.weight)
++        nn.init.zeros_(self.value_residual.bias)
++
++    @property
++    def _frozen_tables(self):
++        return getattr(self.base, '_frozen_tables', None)
++
++    def freeze_tables(self):
++        self.base.freeze_tables()
++
++    def metadata(self):
++        return {'version': VERSION, 'options': dict(self.options), 'memory_clock': 'nonforced-decision',
++                'reset': 'each-player-each-game', 'critic': 'blind'}
++
++    def _load_from_state_dict(self,state_dict,prefix,local_metadata,strict,missing_keys,unexpected_keys,error_msgs):
++        schema=state_dict.get(prefix+'_extension_schema')
++        if not isinstance(schema,torch.Tensor) or not torch.equal(schema.cpu(),self._extension_schema.cpu()):
++            error_msgs.append('Policy extension schema/attention heads differ from checkpoint')
++        super()._load_from_state_dict(state_dict,prefix,local_metadata,strict,missing_keys,unexpected_keys,error_msgs)
++
++    def forward_step(self, rows, memory=None, *, advance=True):
++        start, end = self.b.OFFSETS['oracle']
++        if torch.count_nonzero(rows[:, start:end]):
++            raise ValueError('Hidden oracle input forbidden')
++        c = self.base._core(rows)
++        r = c['r']
++        context = r
++        if self.zone_attention:
++            tokens = c['h'][:, 1:]
++            zones = c['tok_i'][:, :tokens.shape[1], 1]
++            # A real zero sentinel avoids all-masked attention for empty zones.
++            bank = torch.cat([tokens, torch.zeros_like(r[:, None])], dim=1)
++            groups = []
++            for ids, attention in zip(ZONE_GROUPS, self.zone_attention):
++                keep = torch.zeros_like(zones, dtype=torch.bool)
++                for zone in ids:
++                    keep |= zones == zone
++                keep = torch.cat([keep, ~keep.any(1, keepdim=True)], dim=1)
++                value, _ = attention(r[:, None], bank, bank, key_padding_mask=~keep, need_weights=False)
++                groups.append(value[:, 0])
++            context = context + self.zone_projection(torch.cat(groups, dim=-1))
++        if self.recurrent:
++            if memory is None:
++                memory = context.new_zeros(1, self.options['memory_size'])
++            # All overflow chunks describe the same state. Advance only once,
++            # on the first conditional pick, and use it for every later pick.
++            if advance:
++                memory = self.memory(context[:1], memory)
++            context = context + self.memory_projection(memory).expand_as(context)
++        oi = rows[:, slice(*self.b.OFFSETS['opt_int'])].reshape(-1, self.b.MAX_OPTIONS, self.b.OPT_INT).long()
++        bank = c['h'].new_zeros(rows.shape[0], self.b.MAX_TOKENS + 1, self.base.d)
++        bank[:, 1:c['h'].shape[1]] = c['h'][:, 1:]
++        refs = [bank.gather(1, oi[:, :, j].clamp(0, self.b.MAX_TOKENS).unsqueeze(-1).expand(-1, -1, self.base.d)) for j in (1, 2)]
++        # Entity pointers alone cannot distinguish two attacks/cards on the
++        # same source/target. Let memory interact with the actual candidate.
++        of=rows[:,slice(*self.b.OFFSETS['opt_float'])].reshape(-1,self.b.MAX_OPTIONS,self.b.OPT_F)
++        option=self.option_projection(torch.cat([
++            self.base.opt_type_emb(oi[:,:,0].clamp(0,self.base.opt_type_emb.num_embeddings-1)),
++            c['card_vec'][oi[:,:,3].clamp(0,c['card_vec'].shape[0]-1)],
++            self.base.attack_id_emb(oi[:,:,4].clamp(0,self.base.attack_id_emb.num_embeddings-1)),of],-1))
++        delta = self.policy_residual(torch.cat([context[:, None].expand(-1, self.b.MAX_OPTIONS, -1), refs[0]+option,refs[1]], -1)).squeeze(-1)
++        mask = rows[:, slice(*self.b.OFFSETS['opt_mask'])] != 0
++        logits = (c['logits'] + delta).masked_fill(~mask, -1e9)
++        value = self.base.value_mlp(torch.cat([r, c['g']], -1)) + self.value_residual(context)
++        return logits, value, memory
++
++    def forward_eval(self, rows, state=None):
++        if self.recurrent:
++            raise ValueError('Recurrent model requires explicit forward_step/sequence replay')
++        logits, value, _ = self.forward_step(rows)
++        return logits, value
++
++
++def value_parameter(name):
++    return name.startswith(('value_mlp.', 'base.value_mlp.', 'value_residual.'))
++
++
++def complete_sequences(decisions):
++    """Reject shuffled, partial, duplicated or mixed-version recurrent games."""
++    sequences, current, seen = [], [], set()
++    identity = None
++    policy_version = None
++    for i, decision in enumerate(decisions):
++        key = tuple(decision.get(k) for k in ('series_id', 'round', 'learner_seat', 'policy_version'))
++        if any(v is None for v in key):
++            raise ValueError('Recurrent decisions need complete game/policy identity')
++        if policy_version is None:policy_version=key[-1]
++        if key[-1]!=policy_version:raise ValueError('Mixed recurrent policy versions')
++        if type(decision.get('sequence_start')) is not bool or type(decision.get('terminal')) is not bool:
++            raise ValueError('Sequence boundary flags must be booleans')
++        if type(decision.get('sequence_index')) is not int or decision['sequence_index']!=len(current):
++            raise ValueError('Missing, duplicated or reordered recurrent decision')
++        if not isinstance(decision.get('steps'),list) or not decision['steps']:
++            raise ValueError('Recurrent decision has no conditional steps')
++        if not current:
++            if not decision.get('sequence_start') or key in seen:
++                raise ValueError('Missing sequence start or duplicate game')
++            identity = key
++            seen.add(key)
++        elif decision.get('sequence_start') or key != identity:
++            raise ValueError('Discontinuous recurrent game')
++        current.append(i)
++        if decision['terminal']:
++            sequences.append(current)
++            current = []
++    if current or not sequences:
++        raise ValueError('Only complete games may enter recurrent PPO')
++    return sequences
++
++
++def sequence_order(decisions, rng):
++    sequences = complete_sequences(decisions)
++    return [i for j in rng.permutation(len(sequences)) for i in sequences[j]]
++
++
++def sequence_batch_size(decisions, ordered_indices, budget):
++    """Pack whole games; one game may exceed the nominal decision budget."""
++    count = 0
++    for index in ordered_indices:
++        count += 1
++        if decisions[index]['terminal'] and count >= budget:
++            return count
++    return count
+diff --git a/ptcg_lab/public_agent.py b/ptcg_lab/public_agent.py
+index 7a4a109..e8c946c 100644
+--- a/ptcg_lab/public_agent.py
++++ b/ptcg_lab/public_agent.py
+@@ -165,6 +165,9 @@ def create_agent(spec, fallback_deck, seat, seed):
+         return ProtocolAgent(spec, fallback_deck, seat, seed)
+     if spec['kind'] == 'public_rule':
+         return PublicRuleAgent(spec, seat, seed)
++    if spec['kind'] == 'zone_memory_rl':
++        from .zone_memory_agent import ZoneMemoryAgent
++        return ZoneMemoryAgent(spec,seat,seed)
+     if spec['kind'] == 'catboost_single':
+         from .bc_agent import BCSingleAgent
+         return BCSingleAgent(spec,seat,seed)
+diff --git a/ptcg_lab/rl_core.py b/ptcg_lab/rl_core.py
+index a494c1b..e9deede 100644
+--- a/ptcg_lab/rl_core.py
++++ b/ptcg_lab/rl_core.py
+@@ -29,27 +29,35 @@ class RLFeatures(TokenFeatures):
+         return row[None],mapping[None]
+ 
+ 
+-def load_full_actor(bundle,parent_hash,device='cpu',reset_value=True,device_guard=None):
++def load_full_actor(bundle,parent_hash,device='cpu',reset_value=True,device_guard=None,model_extensions=None):
+     features=RLFeatures(bundle)
+     from ptcg.rl.model import PTCGTransformer,arch_from_state_dict
+     path=Path(bundle)/'model.pt'
+     if sha256(path)!=parent_hash:raise ValueError('Frozen parent hash mismatch')
+     state={k.removeprefix('module.'):v for k,v in load_torch(path,map_location='cpu',weights_only=True).items()}
+-    arch=arch_from_state_dict(state,heads=8)
++    extended=any(k.startswith('base.') for k in state)
++    if extended and not model_extensions:raise ValueError('Extended weights require their model options')
++    base_state={k.removeprefix('base.'):v for k,v in state.items() if k.startswith('base.')} if extended else state
++    arch=arch_from_state_dict(base_state,heads=8)
+     model=PTCGTransformer(**arch,critic='blind')
+-    model.load_state_dict(state,strict=True)
++    model.load_state_dict(base_state,strict=True)
+     if reset_value:
+         torch.nn.init.zeros_(model.value_mlp[-1].weight)
+         torch.nn.init.zeros_(model.value_mlp[-1].bias)
+     for name,p in model.named_parameters():
+         if name.startswith(UNUSED):p.requires_grad_(False)
+-    mismatches=[k for k,v in model.state_dict().items() if not k.startswith('value_mlp.2.') and not torch.equal(v,state[k])]
++    mismatches=[k for k,v in model.state_dict().items() if not k.startswith('value_mlp.2.') and not torch.equal(v,base_state[k])]
+     if mismatches:raise ValueError('Incomplete actor inheritance: '+str(mismatches))
++    if model_extensions:
++        from .policy_extensions import ZoneMemoryPolicy
++        model=ZoneMemoryPolicy(model,features.b,model_extensions)
++        if extended:model.load_state_dict(state,strict=True)
+     if device_guard:device_guard()
+     model.to(device);model.eval()
+     return model,features,{'parent_sha256':parent_hash,'architecture':arch,'all_inherited_tensor_count':len(state),
+         'non_value_output_tensor_mismatches':mismatches,'reset_keys':['value_mlp.2.weight','value_mlp.2.bias'] if reset_value else [],
+         'parameters':sum(p.numel() for p in model.parameters()),'critic':'blind','learner_table_cache':False,
++        'model_extensions':model.metadata() if model_extensions else None,
+         'mask_contract':'Parent class mask for <=63 options; complete raw-index global support for overflow, one STOP'}
+ 
+ 
+@@ -67,27 +75,40 @@ def choose_decision(model,features,obs,tracker,forced_run,greedy=False):
+     if forced_selection(sel):
+         return list(range(n)) if sel['maxCount'] else [],None
+     picked=[];steps=[];value=None;logp=0.
++    recurrent=getattr(model,'recurrent',False)
++    memory=getattr(tracker,'_policy_memory',None) if recurrent else None
++    sequence_start=memory is None
+     with torch.no_grad():
+         while len(picked)<sel['maxCount']:
+             rows,mapping=features.make(obs,tracker,forced_run,picked)
+             tensor=torch.from_numpy(rows).to(next(model.parameters()).device)
+-            scores,values=model.forward_eval(tensor)
++            if recurrent:
++                scores,values,memory=model.forward_step(tensor,memory,advance=not steps)
++            else:scores,values=model.forward_eval(tensor)
+             logits=merged_scores(scores,mapping,n,features.b.STOP)
+             dist=torch.distributions.Categorical(logits=logits.double())
+             target=logits.argmax() if greedy else dist.sample()
+             prob=dist.log_prob(target)
+             if not torch.isfinite(prob):raise ValueError('Nonfinite conditional probability')
+             if value is None:value=float(values[0,0])
+-            steps.append({'rows':rows,'mapping':mapping,'n':n,'target':int(target)})
++            steps.append({'rows':rows,'mapping':mapping,'n':n,'target':int(target),
++                          **({'old_full_logp':dist.logits.cpu().numpy()} if recurrent else {})})
+             logp+=float(prob)
+             if int(target)==n:break
+             if int(target) in picked:raise ValueError('Duplicate pick')
+             picked.append(int(target))
+     if not sel['minCount']<=len(picked)<=sel['maxCount']:raise ValueError('Invalid sequence')
+-    return picked,{'steps':steps,'old_logp':logp,'old_value':value,'reward':0.,'terminal':False}
++    sequence_index=getattr(tracker,'_policy_sequence_index',0) if recurrent else None
++    if recurrent:
++        tracker._policy_memory=memory.detach()
++        tracker._policy_sequence_index=sequence_index+1
++    return picked,{'steps':steps,'old_logp':logp,'old_value':value,'reward':0.,'terminal':False,
++                   **({'sequence_start':sequence_start,'sequence_index':sequence_index} if recurrent else {})}
+ 
+ 
+ def evaluate_decisions(model,decisions,stop):
++    if getattr(model,'recurrent',False):
++        return evaluate_sequences(model,decisions,stop)
+     rows=np.concatenate([s['rows'] for d in decisions for s in d['steps']])
+     scores,values=model.forward_eval(torch.from_numpy(rows).to(next(model.parameters()).device))
+     offset=0;logps=[];entropies=[];vs=[]
+@@ -102,6 +123,48 @@ def evaluate_decisions(model,decisions,stop):
+     return torch.stack(logps),torch.stack(vs),torch.stack(entropies)
+ 
+ 
++def evaluate_sequences(model,decisions,stop,verify_tolerance=None):
++    from .policy_extensions import complete_sequences
++    complete_sequences(decisions)
++    memory=None;logps=[];vs=[];entropies=[]
++    for d in decisions:
++        if d['sequence_start']:memory=None
++        terms=[];entropy=[]
++        for j,s in enumerate(d['steps']):
++            rows=torch.from_numpy(s['rows']).to(next(model.parameters()).device)
++            scores,values,memory=model.forward_step(rows,memory,advance=j==0)
++            logits=merged_scores(scores,s['mapping'],s['n'],stop)
++            distribution=torch.distributions.Categorical(logits=logits.double())
++            if verify_tolerance is not None:
++                old=torch.as_tensor(s['old_full_logp'],device=logits.device)
++                if old.shape!=distribution.logits.shape or not torch.isfinite(old).all():
++                    raise ValueError('Missing or malformed recurrent rollout distribution')
++                if (distribution.logits-old).abs().max()>verify_tolerance:
++                    raise ValueError('Recurrent rollout full distribution mismatch')
++            terms.append(distribution.log_prob(torch.as_tensor(s['target'],device=scores.device)))
++            entropy.append(distribution.entropy())
++            if j==0:
++                vs.append(values[0,0])
++                if verify_tolerance is not None:
++                    expected=values.new_tensor(d['old_value'])
++                    if not torch.isfinite(expected) or not torch.isfinite(values[0,0]) or (values[0,0]-expected).abs()>verify_tolerance:
++                        raise ValueError('Recurrent rollout value mismatch')
++        logps.append(torch.stack(terms).sum());entropies.append(torch.stack(entropy).sum())
++        if d['terminal']:memory=None
++    return torch.stack(logps),torch.stack(vs),torch.stack(entropies)
++
++
++def audit_recurrent_rollout(model,decisions,stop,tolerance=1e-4):
++    if type(tolerance) not in (int,float) or not 0<tolerance<=1e-3:
++        raise ValueError('Invalid recurrent replay tolerance')
++    with torch.no_grad():
++        logp,_,_=evaluate_sequences(model,decisions,stop,verify_tolerance=tolerance)
++        old=logp.new_tensor([d['old_logp'] for d in decisions])
++        if not torch.isfinite(logp).all() or not torch.isfinite(old).all() or (logp-old).abs().max()>tolerance:
++            raise ValueError('Recurrent rollout selected probability mismatch')
++    return {'decisions':len(decisions),'tolerance':tolerance,'scope':'full-distribution-value-complete-game-replay'}
++
++
+ @timed('advantage_and_return_preparation')
+ def gae(decisions,gamma=1.,lam=.95,bootstrap=0.):
+     advantages=np.zeros(len(decisions),np.float32);last=0.;next_value=bootstrap
+@@ -114,9 +177,10 @@ def gae(decisions,gamma=1.,lam=.95,bootstrap=0.):
+ 
+ 
+ def optimizer_for(model,actor_lr=3e-5,value_lr=1e-4):
++    from .policy_extensions import value_parameter
+     actor=[];value=[]
+     for name,p in model.named_parameters():
+-        if p.requires_grad:(value if name.startswith('value_mlp.') else actor).append(p)
++        if p.requires_grad:(value if value_parameter(name) else actor).append(p)
+     assert len({id(p) for p in actor+value})==len(actor+value)
+     return torch.optim.Adam([{'params':actor,'lr':actor_lr},{'params':value,'lr':value_lr}],eps=1e-5)
+ 
+@@ -125,6 +189,7 @@ def optimizer_for(model,actor_lr=3e-5,value_lr=1e-4):
+ def ppo_step(model,optimizer,decisions,advantages,returns,stop,clip=.2,entropy_coef=.01,value_coef=.5,
+              max_grad_norm=.5,target_kl=None,normalize_advantages=True,critic_updates_shared_trunk=True,
+              record_gradient_components=False):
++    from .policy_extensions import value_parameter
+     if getattr(model,'_frozen_tables',None) is not None:raise ValueError('Learner has stale frozen tables')
+     device=next(model.parameters()).device
+     old=torch.tensor([d['old_logp'] for d in decisions],device=device,dtype=torch.float64)
+@@ -142,7 +207,7 @@ def ppo_step(model,optimizer,decisions,advantages,returns,stop,clip=.2,entropy_c
+     optimizer.zero_grad(set_to_none=True)
+     diagnostics={}
+     if record_gradient_components:
+-        shared=[p for name,p in model.named_parameters() if p.requires_grad and not name.startswith('value_mlp.')]
++        shared=[p for name,p in model.named_parameters() if p.requires_grad and not value_parameter(name)]
+         for name,component in [('policy_gradient_l2',policy_loss),('weighted_value_shared_gradient_l2',value_coef*value_loss)]:
+             gradients=torch.autograd.grad(component,shared,retain_graph=True,allow_unused=True)
+             squared=sum(g.detach().double().square().sum() for g in gradients if g is not None)
+@@ -152,14 +217,14 @@ def ppo_step(model,optimizer,decisions,advantages,returns,stop,clip=.2,entropy_c
+         # Equivalent value-feature stop-gradient: preserve identical forward
+         # values and fit the full blind head, while policy/entropy alone update
+         # the shared Transformer. No value gradient is routed into the actor.
+-        head=[p for name,p in model.named_parameters() if p.requires_grad and name.startswith('value_mlp.')]
++        head=[p for name,p in model.named_parameters() if p.requires_grad and value_parameter(name)]
+         if not head:raise ValueError('Blind value head is missing')
+         head_gradients=torch.autograd.grad(value_coef*value_loss,head,retain_graph=True,allow_unused=True)
+         (policy_loss-entropy_coef*entropy.mean()).backward()
+         for parameter,gradient in zip(head,head_gradients):
+             if parameter.grad is not None and torch.count_nonzero(parameter.grad):raise ValueError('Policy unexpectedly depends on value head')
+             parameter.grad=gradient.detach() if gradient is not None else None
+-    if any(p.grad is not None for n,p in model.named_parameters() if n.startswith(UNUSED)):
++    if any(p.grad is not None for n,p in model.named_parameters() if n.removeprefix('base.').startswith(UNUSED)):
+         raise ValueError('Hidden/auxiliary branch received gradient')
+     norm=torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad],max_grad_norm,error_if_nonfinite=True)
+     optimizer.step()
+diff --git a/ptcg_lab/rl_league.py b/ptcg_lab/rl_league.py
+index 99fc5e1..5e3f0ae 100644
+--- a/ptcg_lab/rl_league.py
++++ b/ptcg_lab/rl_league.py
+@@ -24,11 +24,14 @@ class FrozenOpponent:
+     def close(self):pass
+ 
+ 
+-def choose_bucket(rng,history_available,weights):
++def choose_bucket(rng,history_available,weights,history_startup='fixed_diverse'):
+     weights=dict(weights)
++    allowed={'fixed_diverse','historical_learner','latest_frozen_learner','weakness_training_opponents'}
++    if (set(weights)!=allowed or any(type(w) not in (int,float) or not 0<=w<=1 for w in weights.values())
++            or abs(sum(weights.values())-1)>1e-9 or history_startup not in ('fixed_diverse','latest_frozen_learner')):
++        raise ValueError('Invalid league mixture')
+     if not history_available:
+-        weights['fixed_diverse']+=weights['historical_learner'];weights['historical_learner']=0.
+-    assert abs(sum(weights.values())-1)<1e-9
++        weights[history_startup]+=weights['historical_learner'];weights['historical_learner']=0.
+     return rng.choices(list(weights),weights=list(weights.values()))[0]
+ 
+ 
+@@ -37,7 +40,19 @@ class League:
+         self.source=Path(source);self.output=Path(output);self.config=config
+         self.features=features;self.deck=deck;self.learner=learner;self.cache=None;self.cache_id=None
+         self.opponent_template=opponent_template
++        self.history_window=config.get('history_window')
++        if self.history_window is not None and (type(self.history_window) is not int or self.history_window<1):
++            raise ValueError('History window must be positive')
+         self.manifest=self.output/'league.json'
++        self.sampling={'history_window':self.history_window,'history_startup':config.get('history_startup','fixed_diverse')}
++        if self.manifest.exists():
++            previous=read_json(self.manifest)
++            old_sampling=previous.get('sampling',{'history_window':None,'history_startup':'fixed_diverse'})
++            if previous['weights']!=config['weights'] or old_sampling!=self.sampling:
++                raise ValueError('Resume cannot change the league sampling distribution')
++        self.policy_schema=learner.metadata() if hasattr(learner,'options') else None
++        if self.manifest.exists() and read_json(self.manifest).get('policy_schema')!=self.policy_schema:
++            raise ValueError('League model semantics changed; start a new league')
+         self.entries=read_json(self.manifest)['snapshots'] if self.manifest.exists() else []
+         self.stats=read_json(self.manifest).get('fixed_training_results',{}) if self.manifest.exists() else {}
+         self.retained=config.get('retained_history')
+@@ -57,7 +72,9 @@ class League:
+                 if sha256(self.source/spec['path']/name)!=digest:raise ValueError('Fixed training opponent changed')
+     def save(self):
+         atomic_json(self.manifest,{'role':'training_only','weights':self.config['weights'],'snapshots':self.entries,
+-            'fixed_training_results':self.stats,'no_final_holdout':True})
++            'fixed_training_results':self.stats,'no_final_holdout':True,
++            **({'sampling':self.sampling} if self.history_window is not None or self.sampling['history_startup']!='fixed_diverse' else {}),
++            **({'policy_schema':self.policy_schema} if self.policy_schema else {})})
+     def member_path(self,entry):
+         if self.retained and entry['path'] in self.retained['members']:
+             from .server_workspace import inside
+@@ -78,7 +95,7 @@ class League:
+         self.entries.append({'id':f'learner-{version:04d}','version':version,'path':name,'sha256':sha256(path)})
+         self.save()
+     def select(self,seat,seed):
+-        bucket=choose_bucket(random,len(self.entries)>1,self.config['weights'])
++        bucket=choose_bucket(random,len(self.entries)>1,self.config['weights'],self.config.get('history_startup','fixed_diverse'))
+         if bucket in ('fixed_diverse','weakness_training_opponents'):
+             pool=self.config['fixed_opponents']
+             if bucket=='weakness_training_opponents':
+@@ -89,7 +106,9 @@ class League:
+             opponent=PublicRuleAgent(spec,seat,seed)
+             opponent.identity.update(model_sha256=spec.get('files',{}).get('model.pt'),lineage=spec['lineage'])
+             return opponent,{'bucket':bucket,'opponent_id':spec['id'],'fixed':True}
+-        entry=self.entries[-1] if bucket=='latest_frozen_learner' else random.choice(self.entries[:-1])
++        history=self.entries[:-1]
++        if self.history_window:history=history[-self.history_window:]
++        entry=self.entries[-1] if bucket=='latest_frozen_learner' else random.choice(history)
+         path=self.member_path(entry)
+         if sha256(path)!=entry['sha256']:raise ValueError('League member changed before BO3')
+         if self.cache_id!=entry['id']:
+diff --git a/ptcg_lab/rl_sampling.py b/ptcg_lab/rl_sampling.py
+index be6d7ba..714d70f 100644
+--- a/ptcg_lab/rl_sampling.py
++++ b/ptcg_lab/rl_sampling.py
+@@ -29,7 +29,11 @@ def cpu_replica(learner):
+     # clone the learner on the GPU. Parameter initialization cannot advance
+     # the CPU sampling stream; CUDA RNG is never queried or changed here.
+     with torch.random.fork_rng(devices=[]),torch.device('cpu'):
+-        replica=PTCGTransformer(**arch_from_state_dict(state,heads=8),critic='blind')
++        if hasattr(learner,'options'):
++            from .policy_extensions import ZoneMemoryPolicy
++            base_state={k.removeprefix('base.'):v for k,v in state.items() if k.startswith('base.')}
++            replica=ZoneMemoryPolicy(PTCGTransformer(**arch_from_state_dict(base_state,heads=8),critic='blind'),learner.b,learner.options)
++        else:replica=PTCGTransformer(**arch_from_state_dict(state,heads=8),critic='blind')
+         replica.load_state_dict(state,strict=True)
+     replica.eval()
+     for parameter in replica.parameters():parameter.requires_grad_(False)
+diff --git a/ptcg_lab/sampling_parity.py b/ptcg_lab/sampling_parity.py
+index c9d3639..f909592 100644
+--- a/ptcg_lab/sampling_parity.py
++++ b/ptcg_lab/sampling_parity.py
+@@ -28,7 +28,11 @@ def before_optimizer(model,decisions,stop,output,version):
+     if len(fixture)!=48 or any(int(d['policy_version'])!=version for d in fixture):
+         raise ValueError('Mixed or missing current policy decisions')
+     previous=rng_state()
+-    with torch.no_grad():logp,values,_=evaluate_decisions(model,fixture,stop)
++    # A recurrent prefix cannot be cut at an arbitrary decision. Reconstruct
++    # all complete games first, then compare the same 48 diagnostic rows.
++    with torch.no_grad():
++        logp,values,_=evaluate_decisions(model,decisions if getattr(model,'recurrent',False) else fixture,stop)
++        logp,values=logp[:48],values[:48]
+     result=validate_outputs(fixture,logp,values)
+     current=rng_state()
+     if (previous['python']!=current['python'] or previous['numpy'][0]!=current['numpy'][0]
+diff --git a/ptcg_lab/train_ppo.py b/ptcg_lab/train_ppo.py
+index 7298b4c..7ab20c9 100644
+--- a/ptcg_lab/train_ppo.py
++++ b/ptcg_lab/train_ppo.py
+@@ -25,6 +25,10 @@ def atomic_torch(path,value):
+ 
+ 
+ def run(config,output,bootstrap_only=False):
++    if config.get('configuration_overlay_only'):
++        raise ValueError('Materialize and freeze a full runner configuration before training')
++    if config.get('model_extensions') and config.get('derived_resume_runtime_audit'):
++        raise ValueError('Legacy TR07/TR12 resume fixtures cannot qualify a new model architecture')
+     output=Path(output);source=Path(__file__).resolve().parents[1];project=Path(config['project_path'])
+     if os.environ.get('PTCG_JOB_RUN_ID')!=output.name:raise RuntimeError('Training requires controlled runner')
+     deadline=float(os.environ['PTCG_JOB_DEADLINE_UNIX'])
+@@ -36,7 +40,8 @@ def run(config,output,bootstrap_only=False):
+     torch.set_num_threads(2);torch.manual_seed(config['seed']);np.random.seed(config['seed']);random.seed(config['seed'])
+     torch.backends.cuda.matmul.allow_tf32=False
+     model,features,inheritance=load_full_actor(source/config['bundle_path'],config['parent_model_sha256'],'cuda',
+-        device_guard=(lambda:control.wait(90)) if control else None)
++        device_guard=(lambda:control.wait(90)) if control else None,
++        reset_value=not bool(config.get('model_extensions')),model_extensions=config.get('model_extensions'))
+     settings=config['ppo'];optimizer=optimizer_for(model,settings['actor_learning_rate'],settings['value_head_learning_rate'])
+     sampling_device=config.get('sampling_device','cuda')
+     if sampling_device not in ('cpu','cuda'):raise ValueError('Unreviewed sampling device')
+@@ -57,6 +62,8 @@ def run(config,output,bootstrap_only=False):
+     if type(checkpoint_interval) not in (int,float) or not 0<checkpoint_interval<=600:raise ValueError('Checkpoint interval exceeds policy')
+     loaded=load_training_checkpoint(output,archive_spec,lease_epoch);saved=loaded['saved'];archive_spec=loaded['archive_spec']
+     if saved is not None:
++        if saved.get('model_extensions')!=config.get('model_extensions'):
++            raise ValueError('Resume cannot change policy extensions; initialize a new branch instead')
+         model.load_state_dict(saved['model']);optimizer.load_state_dict(saved['optimizer']);restore_rng(saved['rng'])
+         version=saved['version'];trained=saved['trained_decisions'];series_id=saved['next_series_id'];updates=saved['updates']
+         unique_trained=checkpoint_decisions(saved)
+@@ -143,7 +150,8 @@ def run(config,output,bootstrap_only=False):
+             extra.update(archive_state=candidate,archive_origin_prefix_sha256=archive_spec['prefix_sha256'])
+         value={'model':model.state_dict(),'optimizer':optimizer.state_dict(),'rng':rng_state(),
+                'unique_PPO_trained_decisions':unique_trained,'decision_accounting':ACCOUNTING,
+-               'version':version,'trained_decisions':trained,'next_series_id':series_id,'updates':updates,**extra}
++               'version':version,'trained_decisions':trained,'next_series_id':series_id,'updates':updates,
++               **({'model_extensions':config['model_extensions']} if config.get('model_extensions') else {}),**extra}
+         result=publish_training_checkpoint(output,value,archive_spec,lease_epoch,_verified=verified);recovery=result['recovery']
+         if archive_spec:archive_state=candidate
+         if outbox:
+@@ -232,6 +240,10 @@ def run(config,output,bootstrap_only=False):
+             save()
+             if time.time()>deadline-checkpoint_reserve():progress('checkpointed_before_update_at_soft_deadline');return
+             consumed_for_barrier=list(recovery['pending']) if outbox and config.get('consumed_reference_barrier_required') else None
++            if getattr(model,'recurrent',False):
++                from .rl_core import audit_recurrent_rollout
++                audit=audit_recurrent_rollout(model,decisions,features.b.STOP,settings.get('recurrent_replay_tolerance',1e-4))
++                atomic_json(output/f'recurrent-replay-v{version:04d}.json',audit)
+             if config.get('CPU_GPU_batch_parity_required'):
+                 if sampling_device!='cpu':raise ValueError('CPU/GPU parity requires CPU sampling')
+                 if control:control.wait(checkpoint_reserve())
+@@ -242,14 +254,19 @@ def run(config,output,bootstrap_only=False):
+             advantages=(advantages-advantages.mean())/(advantages.std()+1e-8)
+             minibatch=settings['minibatch_initial'];logs=[];stop=False
+             for epoch in range(settings['epochs']):
+-                indices=np.random.permutation(len(decisions))
++                if getattr(model,'recurrent',False):
++                    from .policy_extensions import sequence_order,sequence_batch_size
++                    indices=np.asarray(sequence_order(decisions,np.random))
++                else:indices=np.random.permutation(len(decisions))
+                 offset=0
+                 while offset<len(indices):
+                     if control:control.wait(checkpoint_reserve())
+                     if time.time()>deadline-30:
+                         # Roll back partial uncommitted update; saved optimizer/RNG replay it.
+                         progress('partial_update_abandoned_at_deadline');return
+-                    chosen=indices[offset:offset+minibatch]
++                    batch_size=(sequence_batch_size(decisions,indices[offset:],minibatch)
++                                if getattr(model,'recurrent',False) else minibatch)
++                    chosen=indices[offset:offset+batch_size]
+                     try:
+                         metrics=ppo_step(model,optimizer,[decisions[i] for i in chosen],advantages[chosen],returns[chosen],features.b.STOP,
+                             clip=settings['clip'],entropy_coef=settings['entropy_coefficient'],value_coef=settings['value_loss_coefficient'],
+@@ -302,6 +319,7 @@ def run(config,output,bootstrap_only=False):
+             'updates':version,'completed_series':len(list((output/'series').glob('[0-9][0-9][0-9][0-9][0-9][0-9].json'))),
+             'collect_seconds_this_attempt':collect_seconds,'update_seconds_this_attempt':update_seconds,
+             'peak_vram_gib':torch.cuda.max_memory_allocated()/2**30,'inheritance':inheritance,
++            'model_extensions':config.get('model_extensions'),
+             'league_snapshots':league.entries,'promotion_eligible':False,'validation_required':'independent fixed BO3 development comparison'}
+         if config.get('continuous_parent_actual_decisions') is not None:
+             metrics.update(inherited_actual_unique_PPO_decisions=config['continuous_parent_actual_decisions'],
+diff --git a/ptcg_lab/zone_memory_agent.py b/ptcg_lab/zone_memory_agent.py
+new file mode 100644
+index 0000000..07e6f60
+--- /dev/null
++++ b/ptcg_lab/zone_memory_agent.py
+@@ -0,0 +1,40 @@
++"""Explicit-state CPU evaluation adapter for opt-in zone/GRU checkpoints."""
++from pathlib import Path
++import torch
++from .agents import ProtocolAgent
++from .io import sha256
++from .replay_data import actor_observation
++from .rl_core import load_full_actor,choose_decision
++
++
++class ZoneMemoryAgent(ProtocolAgent):
++    def __init__(self,spec,seat,seed):
++        root=Path(__file__).resolve().parents[1]
++        self.folder=(root/spec['path']).resolve()
++        if root not in self.folder.parents:raise ValueError('Agent escaped source root')
++        deck=list(map(int,(self.folder/'deck.csv').read_text(encoding='utf-8-sig').split()))
++        super().__init__('first',deck,seat,seed)
++        self.spec=spec;self.name=spec['id'];self.model=None
++        self.tracker=None;self.round=None;self.forced=0;self.diagnostics=[]
++        self.identity={'id':self.name,'model_sha256':spec['model_sha256'],
++                       'model_extensions':spec['model_extensions'],'adapter':'zone-gru-v2'}
++
++    def choose(self,obs):
++        if obs.get('select') is None:
++            self.tracker=None;self.round=None;return list(self.deck)
++        if self.model is None:
++            with torch.random.fork_rng(devices=[]):
++                self.model,self.features,_=load_full_actor(self.folder,self.spec['model_sha256'],reset_value=False,
++                    model_extensions=self.spec['model_extensions'])
++            self.model.freeze_tables()
++        obs=actor_observation(obs)
++        rd=obs['current']['round']
++        if rd!=self.round:
++            self.tracker=self.features.Tracker(self.deck);self.round=rd;self.forced=0
++        self.tracker.update(obs)
++        action,decision=choose_decision(self.model,self.features,obs,self.tracker,self.forced,greedy=True)
++        self.forced=self.forced+1 if decision is None else 0
++        return action
++
++    def close(self):
++        self.tracker=None;self.round=None
+diff --git a/scripts/export_rl_agent.py b/scripts/export_rl_agent.py
+index 477b270..7c0f327 100644
+--- a/scripts/export_rl_agent.py
++++ b/scripts/export_rl_agent.py
+@@ -36,7 +36,10 @@ def main():
+     parent=run/'source'/cfg['bundle_path'];dest=ROOT/'agents/learned'/args.name
+     if dest.exists():raise ValueError('Never overwrite an existing candidate')
+     frozen=read_json(run/'source-manifest.json')
+-    for name in ('ptcg_lab/rl_core.py','ptcg_lab/token_features.py','ptcg_lab/rl_agent.py','ptcg_lab/replay_data.py'):
++    inference_sources=['ptcg_lab/rl_core.py','ptcg_lab/token_features.py','ptcg_lab/rl_agent.py','ptcg_lab/replay_data.py']
++    if cfg.get('model_extensions'):
++        inference_sources+=['ptcg_lab/policy_extensions.py','ptcg_lab/zone_memory_agent.py']
++    for name in inference_sources:
+         expected=frozen.get(name,frozen.get(name.replace('/','\\')))
+         if sha256(ROOT/name)!=expected:raise ValueError('Inference code changed since training: '+name)
+     shutil.copytree(parent,dest,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+@@ -45,6 +48,8 @@ def main():
+         'lineage':'dipam_unown_gradiant_ppo','parameters':{'_actor_seat_mode':'zero'},
+         'model_sha256':sha256(dest/'model.pt'),'training_run_id':run.name,
+         'training_config_sha256':sha256(run/'config.json'),'feature_schema':'full-inherited-blind-conditional-v3'}
++    if cfg.get('model_extensions'):
++        spec.update(kind='zone_memory_rl',model_extensions=cfg['model_extensions'],feature_schema='zone-gru-v2')
+     atomic_json(dest/'spec.json',spec)
+     atomic_json(dest/'ppo-provenance.json',{'at':utcnow(),'parent_model_sha256':cfg['parent_model_sha256'],
+         'training_run_id':run.name,
+@@ -53,7 +58,8 @@ def main():
+         'decision_accounting':metrics.get('decision_accounting','legacy_consumed_count_actual_unique_unspecified'),
+         'updates':metrics['updates'],
+         'deck_sha256':sha256(dest/'deck.csv'),'model_sha256':spec['model_sha256'],
+-        'inference_adapter_sha256':sha256(ROOT/'ptcg_lab/rl_agent.py'),
++        'inference_adapter_sha256':sha256(ROOT/('ptcg_lab/zone_memory_agent.py' if cfg.get('model_extensions') else 'ptcg_lab/rl_agent.py')),
++        'model_extensions':cfg.get('model_extensions'),
+         'qualification':'unqualified candidate; independent BO3 evaluation still required'})
+     print(str(dest/'spec.json'))
+ 
+diff --git a/scripts/package_rl_agent.py b/scripts/package_rl_agent.py
+index 6e0cd65..488be1d 100644
+--- a/scripts/package_rl_agent.py
++++ b/scripts/package_rl_agent.py
+@@ -21,10 +21,10 @@ except NameError:
+ if not (ROOT/'agent-spec.json').exists():
+     ROOT=Path.cwd()
+ sys.path.insert(0,str(ROOT))
+-from ptcg_lab.rl_agent import TransformerRLAgent
++from ptcg_lab.public_agent import create_agent
+ with (ROOT/'agent-spec.json').open(encoding='utf-8') as f:
+     _SPEC=json.load(f)
+-_POLICY=TransformerRLAgent(_SPEC,0,0)
++_POLICY=create_agent(_SPEC,None,0,0)
+ def agent(observation):
+     return _POLICY.choose(observation)
+ '''
+@@ -34,18 +34,20 @@ def main():
+     p=argparse.ArgumentParser();p.add_argument('--spec',type=Path,required=True);p.add_argument('--name',required=True);a=p.parse_args()
+     if not all(c.isalnum() or c=='-' for c in a.name):raise ValueError('Unsafe package name')
+     spec=read_json(a.spec);folder=ROOT/spec['path']
+-    if spec['kind']!='transformer_rl' or sha256(folder/'model.pt')!=spec['model_sha256']:raise ValueError('Candidate mismatch')
++    if spec['kind'] not in ('transformer_rl','zone_memory_rl') or sha256(folder/'model.pt')!=spec['model_sha256']:raise ValueError('Candidate mismatch')
+     destination=ROOT/'releases/validation'/a.name
+     destination.mkdir(parents=True,exist_ok=False);stage=destination/'contents';stage.mkdir()
+     shutil.copytree(folder,stage/'bundle',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+     (stage/'main.py').write_text(ENTRY,encoding='utf-8')
+     shutil.copy2(folder/'deck.csv',stage/'deck.csv')
+-    for name in ('__init__.py','agents.py','public_agent.py','rl_agent.py','rl_core.py','token_features.py','bc_features.py','replay_data.py','io.py'):
++    for name in ('__init__.py','agents.py','public_agent.py','rl_agent.py','rl_core.py','token_features.py','bc_features.py','replay_data.py','io.py',
++                 'policy_extensions.py','zone_memory_agent.py','phase_timing.py','tensor_io.py',
++                 'bounded_io.py','bounded_read.py','io_pacing.py','server_workspace.py'):
+         dest=stage/'ptcg_lab'/name;dest.parent.mkdir(exist_ok=True);shutil.copy2(ROOT/'ptcg_lab'/name,dest)
+     shutil.copytree(ROOT/'ptcg_lab/public_cg',stage/'ptcg_lab/public_cg',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+     packaged=dict(spec,path='bundle');atomic_json(stage/'agent-spec.json',packaged)
+     hashes={p.relative_to(stage).as_posix():sha256(p) for p in sorted(stage.rglob('*')) if p.is_file()}
+-    atomic_json(stage/'package-manifest.json',{'format':'ptcg-transformer-v3','model_sha256':spec['model_sha256'],
++    atomic_json(stage/'package-manifest.json',{'format':'ptcg-zone-gru-v2' if spec['kind']=='zone_memory_rl' else 'ptcg-transformer-v3','model_sha256':spec['model_sha256'],
+         'source_spec_sha256':sha256(a.spec),'files':hashes,'requires':['numpy','torch'],'actor_runtime':'blind public metadata only',
+         'scope':'Deployment validation artifact; no submission authorization implied by packaging'})
+     archive=destination/'submission.tar.gz'
+diff --git a/tests/test_policy_extension_review.py b/tests/test_policy_extension_review.py
+new file mode 100644
+index 0000000..7245cab
+--- /dev/null
++++ b/tests/test_policy_extension_review.py
+@@ -0,0 +1,143 @@
++"""Adversarial regression cases found during the implementation review."""
++import copy
++import tempfile
++import types
++import unittest
++from pathlib import Path
++import torch
++from unittest.mock import patch
++from tests.test_policy_extensions import PolicyExtensionFixture
++from ptcg_lab.policy_extensions import ZoneMemoryPolicy,complete_sequences
++from ptcg_lab.rl_core import choose_decision,audit_recurrent_rollout
++from ptcg_lab.rl_league import League
++
++
++def encoded_observation(count=3):
++    """Synthetic addressed observation exercising the real public encoder."""
++    player=dict(active=[],bench=[],hand=[],discard=[],prize=[None]*6,deckCount=54,handCount=0,benchMax=5,
++        poisoned=False,burned=False,asleep=False,paralyzed=False,confused=False)
++    return dict(logs=[],current=dict(players=[copy.deepcopy(player),copy.deepcopy(player)],yourIndex=0,round=1,
++        turn=1,firstPlayer=0,turnActionCount=0,supporterPlayed=False,stadiumPlayed=False,energyAttached=False,
++        retreated=False,stadium=[],looking=[]),select=dict(type=0,context=0,
++        option=[dict(type=0,number=i) for i in range(count)],minCount=1,maxCount=2,
++        remainDamageCounter=0,remainEnergyCost=0))
++
++
++class ExtensionReviewTests(PolicyExtensionFixture,unittest.TestCase):
++    def test_memory_can_change_relative_preferences_for_identical_pointer_options(self):
++        torch.nn.init.normal_(self.model.policy_residual[-1].weight,std=.2)
++        rows=torch.from_numpy(self.rows())
++        a,_,_=self.model.forward_step(rows,torch.zeros(1,8),advance=False)
++        b,_,_=self.model.forward_step(rows,torch.ones(1,8),advance=False)
++        # Three legal options point at the same pair but carry different cards.
++        delta=(a[:,:3].softmax(-1)-b[:,:3].softmax(-1)).abs().max()
++        self.assertGreater(float(delta.detach()),1e-7)
++
++    def test_same_shape_attention_head_change_must_not_load(self):
++        altered=ZoneMemoryPolicy(copy.deepcopy(self.base),self.b,
++            {**self.model.options,'heads':2})
++        with self.assertRaises(RuntimeError):altered.load_state_dict(self.model.state_dict())
++
++    def test_middle_swap_or_drop_is_rejected_before_any_network_call(self):
++        tracker=types.SimpleNamespace();data=[]
++        for i in range(4):
++            _,d=choose_decision(self.model,self.features,self.obs,tracker,0,greedy=True)
++            d.update(series_id=0,round=1,learner_seat=0,policy_version='0',terminal=i==3)
++            data.append(d)
++        for bad in ([data[0],data[2],data[1],data[3]],[data[0],data[2],data[3]]):
++            with self.assertRaises(ValueError):complete_sequences(bad)
++
++    def test_nonfinite_old_value_cannot_pass_replay_audit(self):
++        data=self.trajectory();data[0]['old_value']=float('nan')
++        with self.assertRaises(ValueError):audit_recurrent_rollout(self.model,data,self.b.STOP)
++
++    def test_resume_cannot_silently_change_history_sampling_distribution(self):
++        config={'weights':dict(fixed_diverse=0.,historical_learner=.2,latest_frozen_learner=.8,weakness_training_opponents=0.),
++                'fixed_opponents':[],'history_startup':'latest_frozen_learner','history_window':8}
++        with tempfile.TemporaryDirectory() as tmp:
++            League(Path(tmp),Path(tmp),config,self.model,self.features,list(range(60))).freeze(0)
++            with self.assertRaises(ValueError):
++                League(Path(tmp),Path(tmp),{**config,'history_window':1},self.model,self.features,list(range(60)))
++
++    def test_fresh_compact_origin_binds_and_restores_extensions(self):
++        from ptcg_lab.fresh_compact import initialize,settings_identity
++        from ptcg_lab.training_checkpoint import load_training_checkpoint
++        from ptcg_lab.rl_core import optimizer_for
++        config=dict(hypothesis_id='new-research',parent_model_sha256='1'*64,source_manifest_sha256='2'*64,
++            seed=1,target_decisions=8,ppo={},league={},model_extensions=self.model.options)
++        other={**config,'model_extensions':{**self.model.options,'heads':2}}
++        self.assertNotEqual(settings_identity(config),settings_identity(other))
++        with tempfile.TemporaryDirectory() as tmp:
++            spec=initialize(tmp,config,self.model,optimizer_for(self.model))
++            saved=load_training_checkpoint(tmp,spec,1)['saved']
++            self.assertEqual(saved['model_extensions'],config['model_extensions'])
++
++    def test_real_encoder_and_tracker_overflow_replay(self):
++        obs=encoded_observation(65);tracker=self.features_base.Tracker([1]*60)
++        torch.nn.init.normal_(self.model.policy_residual[-1].weight,std=.1)
++        data=[]
++        for i in range(3):
++            tracker.update(obs)
++            _,d=choose_decision(self.model,self.features_base,obs,tracker,0,greedy=True)
++            d.update(series_id=0,round=1,learner_seat=0,policy_version='0',terminal=i==2)
++            data.append(d)
++        audit_recurrent_rollout(self.model,data,self.b.STOP,1e-5)
++
++    def test_compact_bootstrap_dynamic_coverage_and_changed_restore_rejection(self):
++        from ptcg_lab.fresh_compact import initialize,audit_gpu_restart
++        from ptcg_lab.training_checkpoint import load_training_checkpoint
++        from ptcg_lab.rl_core import optimizer_for
++        from ptcg_lab.io import read_json
++        import numpy as np
++        config=dict(hypothesis_id='new-research',parent_model_sha256='1'*64,source_manifest_sha256='2'*64,
++            seed=1,target_decisions=8,ppo={},league={},model_extensions=self.model.options)
++        draws=dict(python=.5,numpy=np.arange(8),torch=torch.zeros(8),cuda=torch.zeros(16))
++        with tempfile.TemporaryDirectory() as tmp:
++            opt=optimizer_for(self.model);spec=initialize(tmp,config,self.model,opt)
++            saved=load_training_checkpoint(tmp,spec,1)['saved']
++            with patch('ptcg_lab.fresh_compact._draws',return_value=draws):
++                audit_gpu_restart(tmp,self.model,opt,saved,'synthetic-device',True)
++                audit_gpu_restart(tmp,self.model,opt,saved,'synthetic-device',False)
++                self.assertEqual(read_json(Path(tmp)/'fresh-gpu-restore.json')['model_tensors'],len(self.model.state_dict()))
++                bad=copy.deepcopy(saved);del bad['model']['value_residual.bias']
++                with self.assertRaises(ValueError):audit_gpu_restart(tmp,self.model,opt,bad,'synthetic-device',False)
++
++    def test_default_width_and_memory_have_finite_forward_and_gradients(self):
++        base=self.module.PTCGTransformer(critic='blind').eval()
++        model=ZoneMemoryPolicy(base,self.b,dict(zone_readout=True,memory_size=128,heads=4)).eval()
++        rows=torch.from_numpy(self.rows())
++        with torch.no_grad():
++            original=base.forward_eval(rows);scores,value,memory=model.forward_step(rows)
++            self.assertTrue(torch.equal(scores,original[0]) and torch.equal(value,original[1]))
++            self.assertEqual(tuple(memory.shape),(1,128))
++        torch.nn.init.normal_(model.policy_residual[-1].weight,std=.01)
++        scores,_,memory=model.forward_step(rows)
++        scores,_,_=model.forward_step(rows,memory)
++        scores[0,0].backward()
++        self.assertTrue(torch.isfinite(model.memory.weight_hh.grad).all())
++
++    def test_nonfinite_logp_and_malformed_boundary_flags_are_rejected(self):
++        for field,value in [('old_logp',float('nan')),('old_value',float('inf'))]:
++            data=self.trajectory();data[0][field]=value
++            with self.assertRaises(ValueError):audit_recurrent_rollout(self.model,data,self.b.STOP)
++        for field in ('sequence_start','terminal'):
++            data=self.trajectory();data[0][field]=1
++            with self.assertRaises(ValueError):complete_sequences(data)
++
++    def test_compact_accepts_explicit_features_with_omitted_default_options(self):
++        from ptcg_lab.fresh_compact import initialize,audit_gpu_restart
++        from ptcg_lab.training_checkpoint import load_training_checkpoint
++        from ptcg_lab.rl_core import optimizer_for
++        import numpy as np
++        model=ZoneMemoryPolicy(copy.deepcopy(self.base),self.b,dict(zone_readout=True))
++        config=dict(hypothesis_id='new-research',parent_model_sha256='1'*64,source_manifest_sha256='2'*64,
++            seed=1,target_decisions=8,ppo={},league={},model_extensions={'zone_readout':True})
++        draws=dict(python=.5,numpy=np.arange(8),torch=torch.zeros(8),cuda=torch.zeros(16))
++        with tempfile.TemporaryDirectory() as tmp:
++            opt=optimizer_for(model);spec=initialize(tmp,config,model,opt)
++            saved=load_training_checkpoint(tmp,spec,1)['saved']
++            with patch('ptcg_lab.fresh_compact._draws',return_value=draws):
++                audit_gpu_restart(tmp,model,opt,saved,'synthetic-device',True)
++
++
++if __name__=='__main__':unittest.main()
+diff --git a/tests/test_policy_extensions.py b/tests/test_policy_extensions.py
+new file mode 100644
+index 0000000..b217054
+--- /dev/null
++++ b/tests/test_policy_extensions.py
+@@ -0,0 +1,280 @@
++"""CPU tests on the actual inherited model, with synthetic text channels/rows.
++
++No private weights, original text vectors, native battles or training budgets
++are consumed. Tests do not establish battle strength or engine acceptance.
++"""
++import copy
++import random
++import tempfile
++import os
++import time
++import json
++import shutil
++import subprocess
++import sys
++import importlib.util
++import types
++import unittest
++from pathlib import Path
++from unittest.mock import patch
++import numpy as np
++import torch
++from ptcg_lab.rl_core import (RLFeatures, choose_decision, evaluate_decisions,
++    optimizer_for, ppo_step, audit_recurrent_rollout, load_full_actor)
++from ptcg_lab.policy_extensions import (ZoneMemoryPolicy, complete_sequences,
++    sequence_order, sequence_batch_size, validate_options)
++from ptcg_lab.rl_league import League, choose_bucket, FrozenOpponent
++from ptcg_lab.rl_sampling import cpu_replica
++from ptcg_lab.io import sha256
++
++
++class Features:
++    def __init__(self,b): self.b=b
++    def make(self,obs,tracker,forced,picked):
++        b=self.b;n=len(obs['select']['option']);rows=[];maps=[]
++        for start in range(0,n,b.STOP):
++            row=np.zeros(b.OBS_SIZE,np.float32)
++            ti=row[slice(*b.OFFSETS['tok_int'])].reshape(b.MAX_TOKENS,b.TOK_INT)
++            ti[:4,0]=[1,2,3,4];ti[:4,1]=[1,3,5,7];ti[:4,2]=[1,2,1,1]
++            oi=row[slice(*b.OFFSETS['opt_int'])].reshape(b.MAX_OPTIONS,b.OPT_INT)
++            mask=row[slice(*b.OFFSETS['opt_mask'])]
++            count=min(b.STOP,n-start);oi[:count,3]=np.arange(start+1,start+count+1)
++            oi[:count,1]=1;oi[:count,2]=2
++            mask[:count]=[start+j not in picked for j in range(count)]
++            mask[b.STOP]=len(picked)>=obs['select']['minCount']
++            mapping=np.full(b.MAX_OPTIONS,-1,np.int32)
++            mapping[:count]=range(start,start+count);mapping[b.STOP]=n
++            rows.append(row);maps.append(mapping)
++        return np.stack(rows),np.stack(maps)
++
++    class Tracker:
++        def __init__(self,deck):pass
++        def update(self,obs):pass
++
++
++class EngineFixture:
++    """Two complete synthetic games with two learner decisions each."""
++    def __init__(self,*args):self.i=0
++    def send(self,request):pass
++    def close(self):pass
++    def read(self):
++        self.i+=1
++        if self.i==5:return {'event':'series_end','statuses':['DONE','DONE'],'scores':[2,0,0],'rewards':[1,-1]}
++        rd=(self.i-1)//2+1
++        return {'event':'decision','seat':0,'observation':{'current':{'round':rd,'yourIndex':0,
++            'players':[{'win':rd-1},{'win':0}],'draw':0},
++            'select':{'option':[0,1,2],'minCount':1,'maxCount':2}}}
++
++
++class PolicyExtensionFixture:
++    @classmethod
++    def setUpClass(cls):
++        torch.set_num_threads(1)
++        cls.bundle=Path(__file__).resolve().parents[1]/'agents/frozen/ppo-zero-anchor'
++        cls.features_base=RLFeatures(cls.bundle)
++        from ptcg.rl import model,cards
++        cls.module=model;cls.b=cls.features_base.b
++        cls.text=patch.object(model,'load_text_tables',return_value=(
++            np.zeros((cards.N_CARDS,128),np.float32),np.zeros((cards.N_ATTACKS,64),np.float32),
++            np.zeros((cards.N_SKILLS,64),np.float32)))
++        cls.text.start()
++    @classmethod
++    def tearDownClass(cls):cls.text.stop()
++    def setUp(self):
++        torch.manual_seed(41)
++        self.base=self.module.PTCGTransformer(d=16,layers=1,heads=8,ffn=32,critic='blind').eval()
++        # Match the production trainable scope, not unused oracle auxiliaries.
++        from ptcg_lab.rl_core import UNUSED
++        for name,p in self.base.named_parameters():
++            if name.startswith(UNUSED):p.requires_grad_(False)
++        self.model=ZoneMemoryPolicy(self.base,self.b,dict(zone_readout=True,memory_size=8,heads=4)).eval()
++        self.features=Features(self.b)
++        self.obs={'select':{'option':[0,1,2],'minCount':1,'maxCount':2}}
++    def rows(self):return self.features.make(self.obs,None,0,[])[0]
++    def trajectory(self,model=None):
++        model=model or self.model;tracker=types.SimpleNamespace();result=[]
++        for j in range(2):
++            _,d=choose_decision(model,self.features,self.obs,tracker,0,greedy=True)
++            d.update(series_id=0,round=1,learner_seat=0,policy_version='0',terminal=j==1,reward=float(j==1))
++            result.append(d)
++        return result
++
++
++class PolicyExtensionTests(PolicyExtensionFixture,unittest.TestCase):
++    def test_initial_logits_and_values_exactly_preserve_parent(self):
++        rows=torch.from_numpy(self.rows())
++        expected=self.base.forward_eval(rows)
++        actual=self.model.forward_step(rows)
++        for x,y in zip(expected,actual[:2]):self.assertTrue(torch.equal(x,y))
++    def test_stateless_zone_ablation_and_empty_groups_are_finite(self):
++        m=ZoneMemoryPolicy(copy.deepcopy(self.base),self.b,dict(zone_readout=True))
++        rows=torch.from_numpy(self.rows());rows[:,slice(*self.b.OFFSETS['tok_int'])]=0
++        a,v=m.forward_eval(rows)
++        self.assertTrue(torch.isfinite(a).all() and torch.isfinite(v).all())
++    def test_hidden_input_and_implicit_memory_are_rejected(self):
++        rows=torch.from_numpy(self.rows());rows[:,self.b.OFFSETS['oracle'][0]]=1
++        with self.assertRaises(ValueError):self.model.forward_step(rows)
++        with self.assertRaises(ValueError):self.model.forward_eval(rows)
++        with self.assertRaises(ValueError):validate_options({'memory_size':-1})
++    def test_rollout_and_full_sequence_replay_match(self):
++        # Exercise learned memory, not only the zero-output compatibility path.
++        torch.nn.init.normal_(self.model.policy_residual[-1].weight,std=.1)
++        torch.nn.init.normal_(self.model.value_residual.weight,std=.1)
++        decisions=self.trajectory()
++        audit_recurrent_rollout(self.model,decisions,self.b.STOP,1e-5)
++        logp,values,_=evaluate_decisions(self.model,decisions,self.b.STOP)
++        np.testing.assert_allclose(logp.detach(),[d['old_logp'] for d in decisions],atol=1e-5)
++        np.testing.assert_allclose(values.detach(),[d['old_value'] for d in decisions],atol=1e-5)
++    def test_multiselect_advances_memory_once_and_forced_choice_does_not(self):
++        tracker=types.SimpleNamespace()
++        with patch.object(self.model.memory,'forward',wraps=self.model.memory.forward) as call:
++            _,d=choose_decision(self.model,self.features,self.obs,tracker,0,greedy=True)
++            self.assertEqual(call.call_count,1)
++        before=tracker._policy_memory.clone()
++        obs={'select':{'option':[0],'minCount':1,'maxCount':1}}
++        action,d=choose_decision(self.model,self.features,obs,tracker,0)
++        self.assertEqual(action,[0]);self.assertIsNone(d)
++        self.assertTrue(torch.equal(before,tracker._policy_memory))
++    def test_overflow_chunks_have_shared_stop_and_one_memory_transition(self):
++        obs={'select':{'option':list(range(65)),'minCount':1,'maxCount':2}}
++        with patch.object(self.model.memory,'forward',wraps=self.model.memory.forward) as call:
++            action,_=choose_decision(self.model,self.features,obs,types.SimpleNamespace(),0,greedy=True)
++            self.assertEqual(call.call_count,1)
++        self.assertTrue(1<=len(action)<=2 and len(set(action))==len(action))
++    def test_audit_detects_unselected_distribution_corruption(self):
++        decisions=self.trajectory();decisions[0]['steps'][0]['old_full_logp'][1]+=.5
++        with self.assertRaises(ValueError):audit_recurrent_rollout(self.model,decisions,self.b.STOP)
++    def test_sequence_validation_and_packing_reject_partial_or_mixed_games(self):
++        decisions=self.trajectory();second=copy.deepcopy(decisions)
++        for d in second:d['series_id']=1
++        data=decisions+second
++        indices=sequence_order(data,np.random.RandomState(7))
++        complete_sequences([data[i] for i in indices])
++        self.assertEqual(sequence_batch_size(data,indices,1),2)
++        for bad in [data[1:],data[:-1],list(reversed(decisions)),decisions+decisions]:
++            with self.assertRaises(ValueError):complete_sequences(bad)
++        decisions[1]['policy_version']='1'
++        with self.assertRaises(ValueError):complete_sequences(decisions)
++    def test_memory_receives_gradient_across_decisions(self):
++        nn=torch.nn
++        nn.init.normal_(self.model.policy_residual[-1].weight,std=.1)
++        rows=torch.from_numpy(self.rows())
++        _,_,memory=self.model.forward_step(rows);memory.retain_grad()
++        logits,_,_=self.model.forward_step(rows,memory)
++        logits[0,0].backward()
++        self.assertGreater(float(memory.grad.abs().sum()),0)
++        self.assertGreater(float(self.model.memory.weight_hh.grad.abs().sum()),0)
++    def test_sequence_ppo_update_and_resume_next_step_are_exact(self):
++        m=self.model;opt=optimizer_for(m)
++        decisions=self.trajectory();adv=np.array([1.,-.5],np.float32);ret=np.ones(2,np.float32)
++        ppo_step(m,opt,decisions,adv,ret,self.b.STOP,normalize_advantages=False)
++        with tempfile.TemporaryDirectory() as tmp:
++            path=Path(tmp)/'state.pt';torch.save({'model':m.state_dict(),'optimizer':opt.state_dict()},path)
++            saved=torch.load(path,weights_only=True)
++            other=copy.deepcopy(m);other.load_state_dict(saved['model']);op=optimizer_for(other);op.load_state_dict(saved['optimizer'])
++            d=self.trajectory(m)
++            for model,optimizer in [(m,opt),(other,op)]:
++                ppo_step(model,optimizer,d,adv,ret,self.b.STOP,normalize_advantages=False)
++            for k,v in m.state_dict().items():self.assertTrue(torch.equal(v,other.state_dict()[k]),k)
++    def test_cpu_replica_preserves_rng_and_all_extension_tensors(self):
++        before=torch.get_rng_state().clone();replica=cpu_replica(self.model)
++        self.assertTrue(torch.equal(before,torch.get_rng_state()))
++        for k,v in self.model.state_dict().items():self.assertTrue(torch.equal(v,replica.state_dict()[k]))
++    def test_league_freezes_loads_history_and_never_mutates_learner(self):
++        config={'weights':{'fixed_diverse':0.,'historical_learner':1.,'latest_frozen_learner':0.,'weakness_training_opponents':0.},
++                'fixed_opponents':[],'history_window':1,'history_startup':'latest_frozen_learner'}
++        with tempfile.TemporaryDirectory() as tmp:
++            league=League(Path(tmp),Path(tmp),config,self.model,self.features,list(range(60)))
++            league.freeze(0)
++            opponent,assignment=league.select(0,1)
++            self.assertEqual(assignment['bucket'],'latest_frozen_learner')
++            with torch.no_grad():self.model.value_residual.bias.add_(1)
++            league.freeze(1)
++            opponent,assignment=league.select(0,2)
++            self.assertEqual(assignment['bucket'],'historical_learner')
++            self.assertEqual(opponent.identity['version'],0)
++            self.assertEqual(float(opponent.model.value_residual.bias),0)
++            self.assertEqual(float(self.model.value_residual.bias.detach()),1)
++            # Snapshot identity is rechecked even when a model is cached.
++            (Path(tmp)/'league/learner-0000.pt').write_bytes(b'corrupt')
++            with self.assertRaises(ValueError):league.select(0,3)
++    def test_mixture_is_reproducible_and_invalid_weights_fail(self):
++        weights=dict(fixed_diverse=0.,historical_learner=.2,latest_frozen_learner=.8,weakness_training_opponents=0.)
++        rng=random.Random(10);buckets=[choose_bucket(rng,True,weights) for _ in range(2000)]
++        self.assertTrue(300<buckets.count('historical_learner')<500)
++        with self.assertRaises(ValueError):choose_bucket(rng,True,{**weights,'historical_learner':-.2})
++    def test_loader_strictly_roundtrips_extended_weights(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            path=Path(tmp)/'model.pt';torch.save(self.model.state_dict(),path)
++            with patch('ptcg_lab.rl_core.RLFeatures',return_value=self.features):
++                restored,_,_=load_full_actor(tmp,sha256(path),reset_value=False,model_extensions=self.model.options)
++                for k,v in self.model.state_dict().items():self.assertTrue(torch.equal(v,restored.state_dict()[k]))
++                with self.assertRaises(ValueError):load_full_actor(tmp,sha256(path))
++                with self.assertRaises(ValueError):load_full_actor(tmp,'incorrect',model_extensions=self.model.options)
++    def test_actual_training_loop_collects_sequences_updates_saves_and_resumes(self):
++        from ptcg_lab import train_ppo
++        root=Path(__file__).resolve().parents[1]
++        with tempfile.TemporaryDirectory() as tmp:
++            output=Path(tmp)
++            config={'project_path':str(root),'bundle_path':'agents/frozen/ppo-zero-anchor',
++                'parent_model_sha256':'synthetic','seed':71,'sampling_device':'cpu','engine_manifest_sha256':'synthetic',
++                'target_decisions':4,'model_extensions':self.model.options,
++                'league':{'weights':dict(fixed_diverse=0.,historical_learner=.2,latest_frozen_learner=.8,weakness_training_opponents=0.),
++                    'history_startup':'latest_frozen_learner','fixed_opponents':[]},
++                'ppo':{'actor_learning_rate':1e-5,'value_head_learning_rate':1e-4,'gamma':1.,'gae_lambda':1.,
++                    'rollout_complete_learner_decisions':4,'minibatch_initial':2,'epochs':2,'minibatch_memory_fallbacks':[1],
++                    'clip':.2,'entropy_coefficient':.01,'value_loss_coefficient':.5,'max_grad_norm':.5,'target_kl':.02}}
++            env={'PTCG_JOB_RUN_ID':output.name,'PTCG_JOB_DEADLINE_UNIX':str(time.time()+60)}
++            with patch.dict(os.environ,env),patch.object(train_ppo,'load_full_actor',return_value=(self.model,self.features,{})),patch.object(train_ppo,'Engine',EngineFixture):
++                train_ppo.run(config,output)
++                from ptcg_lab.io import read_json
++                self.assertTrue(read_json(output/'metrics.json')['complete'])
++                self.assertEqual(read_json(output/'metrics.json')['unique_PPO_trained_decisions'],4)
++                checkpoint=torch.load(output/'checkpoint.pt',weights_only=False)
++                self.assertEqual(checkpoint['model_extensions'],self.model.options)
++                self.assertTrue((output/'recurrent-replay-v0000.json').exists())
++                rollout=torch.load(next((output/'rollouts').glob('*.pt')),weights_only=False)['decisions']
++                self.assertEqual([d['sequence_start'] for d in rollout],[True,False,True,False])
++                before={k:v.clone() for k,v in self.model.state_dict().items()}
++                # Completed resume is a no-update operation; no duplicate data.
++                train_ppo.run(config,output)
++                for k,v in self.model.state_dict().items():self.assertTrue(torch.equal(v,before[k]))
++                with self.assertRaises(ValueError):train_ppo.run({**config,'model_extensions':{**self.model.options,'heads':2}},output)
++    def test_packaged_extended_model_loads_in_isolated_process(self):
++        root=Path(__file__).resolve().parents[1]
++        spec=importlib.util.spec_from_file_location('package_extension_test',root/'scripts/package_rl_agent.py')
++        script=importlib.util.module_from_spec(spec);spec.loader.exec_module(script)
++        from ptcg.rl import cards
++        with tempfile.TemporaryDirectory() as tmp:
++            project=Path(tmp);folder=project/'agents/test'
++            shutil.copytree(self.bundle,folder,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
++            shutil.copytree(root/'ptcg_lab',project/'ptcg_lab',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
++            np.savez(folder/'data/embed_pca.npz',cards=np.zeros((cards.N_CARDS,128),np.float32),
++                attacks=np.zeros((cards.N_ATTACKS,64),np.float32),skills=np.zeros((cards.N_SKILLS,64),np.float32))
++            torch.save(self.model.state_dict(),folder/'model.pt')
++            payload=dict(id='synthetic',kind='zone_memory_rl',path='agents/test',model_sha256=sha256(folder/'model.pt'),
++                model_extensions=self.model.options,training_run_id='synthetic-only')
++            path=project/'spec.json';path.write_text(json.dumps(payload),encoding='utf-8')
++            script.ROOT=project
++            with patch.object(sys,'argv',['package','--spec',str(path),'--name','synthetic']):script.main()
++            stage=project/'releases/validation/synthetic/contents'
++            from tests.test_policy_extension_review import encoded_observation
++            (stage/'synthetic-observation.json').write_text(json.dumps(encoded_observation(65)),encoding='utf-8')
++            code="""import main,json
++obs=json.load(open('synthetic-observation.json'))
++assert len(main.agent({'select':None}))==60
++for i in range(2):
++    action=main.agent(obs)
++    assert 1<=len(action)<=2 and len(set(action))==len(action)
++assert main._POLICY.tracker._policy_sequence_index==2
++obs['current']['round']=2
++main.agent(obs)
++assert main._POLICY.tracker._policy_sequence_index==1
++print('extended-load-ok')
++"""
++            result=subprocess.run([sys.executable,'-B','-c',code],cwd=stage,capture_output=True,text=True,timeout=45)
++            self.assertEqual(result.returncode,0,result.stderr)
++            self.assertIn('extended-load-ok',result.stdout)
++
++
++if __name__=='__main__':unittest.main()

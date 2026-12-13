@@ -1,0 +1,11 @@
+--- a/ptcg_lab/server_trial.py
++++ b/ptcg_lab/server_trial.py
+@@ -372,7 +372,7 @@
+         if config['framework_v2_acceptance']['kind']=='fixed_replay_comparison':
+             from .framework_v2_scope import upload_inputs
+             originals,mapping=upload_inputs(project,config,read_json(project/'research/autonomy/state.json'))
+-            manifest.update(files=[{'file':digest+'.blob','sha256':digest,'bytes':path.stat().st_size} for digest,path in originals.items()],
++            manifest.update(files=[{'file':digest+'.blob','sha256':digest,'bytes':path.stat().st_size,'expanded_bytes':0} for digest,path in originals.items()],
+                 file_map=mapping,online_archive_enabled=True,archive_storage_codec='gzip',
+                 no_training_updates=False,new_scientific_training=False,disposable_engineering_replay=True)
+     from .resource_profile import bind_manifest

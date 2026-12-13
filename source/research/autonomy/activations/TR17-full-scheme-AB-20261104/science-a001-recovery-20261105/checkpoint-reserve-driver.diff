@@ -1,0 +1,45 @@
+--- original/tr17_train.py
++++ forward/tr17_train.py
+@@ -193,11 +193,11 @@
+             'cuda_peak_allocated_bytes':torch.cuda.max_memory_allocated(),
+             'cuda_peak_reserved_bytes':torch.cuda.max_memory_reserved(),
+             'recovery_generation':recovery['generation'] if recovery else None,**extra})
+-    unstaged_bytes=0
++    from .tr17_checkpoint_reserve import CheckpointReserve
++    checkpoint_budget=CheckpointReserve()
++    unstaged_bytes=0;unstaged_references=0
+     def checkpoint_reserve():
+-        model_bytes=64*2**20 if backend.sealed_state!=(version,model_revision) else 0
+-        predicted=2*(unstaged_bytes+model_bytes)/(4*2**20)
+-        return max(60,save_seconds*1.5+10,predicted*1.3+10)
++        return checkpoint_budget.estimate(unstaged_bytes,unstaged_references,backend.sealed_state!=(version,model_revision))
+     archive_finish_cache={'at':-float('inf'),'seconds':0}
+     def execution_reserve():
+         if outbox and not engineering_step and time.monotonic()-archive_finish_cache['at']>=10:
+@@ -207,7 +207,7 @@
+         return checkpoint_reserve()+max(config.get('segment_completion_reserve_seconds',600),archive_finish_cache['seconds'])
+     @phase_timing.timed('checkpoint_save_total')
+     def save(publish=True):
+-        nonlocal last_cp,archive_state,save_seconds,recovery,unstaged_bytes
++        nonlocal last_cp,archive_state,save_seconds,recovery,unstaged_bytes,unstaged_references
+         began=time.monotonic()
+         extra={k:saved[k] for k in ('TR17_arm','decision_namespace','model_extensions','fork_pending_excluded',
+             'fork_parent_proof','fork_parent_model_object','fork_parent_rng_semantic_sha256','new_sampling_seed','model_schema') if k in saved}
+@@ -232,7 +232,8 @@
+                'inherited_pending_remaining':inherited_pending,**extra}
+         recovery=backend.save(value,archive_spec,read_json(output/'league.json'),model_revision=model_revision)
+         if archive_spec:archive_state=candidate
+-        last_cp=time.monotonic();save_seconds=last_cp-began;unstaged_bytes=0
++        last_cp=time.monotonic();save_seconds=last_cp-began
++        checkpoint_budget.observe(save_seconds);unstaged_bytes=0;unstaged_references=0
+         if outbox and publish:
+             outbox.queue_recovery(recovery,keepalive=archive_keepalive)
+         return recovery
+@@ -347,6 +348,7 @@
+                 summary['trajectory_sha256']=sha256(output/shard);summary['trajectory_path']=shard
+                 atomic_json(output/'series'/f'{series_id:06d}.json',summary)
+                 unstaged_bytes+=(output/shard).stat().st_size+(output/'series'/f'{series_id:06d}.json').stat().st_size
++                unstaged_references+=2
+                 if outbox:outbox.queue_series(summary)
+                 league.observe(assignment,summary['rewards'][seat]);inflight.unlink()
+                 decisions.extend(batch);shards.append(shard);series_id+=1

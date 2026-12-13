@@ -1,0 +1,40 @@
+--- baseline/rl_core.py::ppo_step
++++ source/fo/ppo.py::ppo_step
+@@ -1,12 +1,12 @@
+ def ppo_step(model,optimizer,decisions,advantages,returns,stop,clip=.2,entropy_coef=.01,value_coef=.5,
+              max_grad_norm=.5,target_kl=None,normalize_advantages=True,critic_updates_shared_trunk=True,
+-             record_gradient_components=False):
++             record_gradient_components=False, *, evaluator=evaluate_decisions, precision=None):
+     if getattr(model,'_frozen_tables',None) is not None:raise ValueError('Learner has stale frozen tables')
+     device=next(model.parameters()).device
+     old=torch.tensor([d['old_logp'] for d in decisions],device=device,dtype=torch.float64)
+     adv=torch.as_tensor(advantages,device=device);ret=torch.as_tensor(returns,device=device)
+     if normalize_advantages:adv=(adv-adv.mean())/(adv.std(unbiased=False)+1e-8)
+-    logp,values,entropy=evaluate_decisions(model,decisions,stop)
++    logp,values,entropy=evaluator(model,decisions,stop)
+     ratio=(logp-old).exp()
+     policy_loss=-torch.minimum(ratio*adv,ratio.clamp(1-clip,1+clip)*adv).mean()
+     value_loss=(values-ret).square().mean()
+@@ -23,7 +23,11 @@
+             gradients=torch.autograd.grad(component,shared,retain_graph=True,allow_unused=True)
+             squared=sum(g.detach().double().square().sum() for g in gradients if g is not None)
+             diagnostics[name]=float(squared.sqrt()) if torch.is_tensor(squared) else 0.
+-    if critic_updates_shared_trunk:loss.backward()
++    if precision is not None and precision.mode!='fp32' and not critic_updates_shared_trunk:
++        raise ValueError('AMP candidate does not support detached critic route')
++    if critic_updates_shared_trunk:
++        if precision is None:loss.backward()
++        else:precision.backward(loss,optimizer)
+     else:
+         # Equivalent value-feature stop-gradient: preserve identical forward
+         # values and fit the full blind head, while policy/entropy alone update
+@@ -38,7 +42,8 @@
+     if any(p.grad is not None for n,p in model.named_parameters() if n.startswith(UNUSED)):
+         raise ValueError('Hidden/auxiliary branch received gradient')
+     norm=torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad],max_grad_norm,error_if_nonfinite=True)
+-    optimizer.step()
++    if precision is None:optimizer.step()
++    else:precision.step(optimizer)
+     return {'loss':float(loss.detach()),'policy_loss':float(policy_loss.detach()),'value_loss':float(value_loss.detach()),
+         'entropy':float(entropy.mean().detach()),'approx_kl':float(((ratio-1)-(logp-old)).mean().detach()),
+         'clip_fraction':float(((ratio-1).abs()>clip).float().mean().detach()),'grad_norm':float(norm),'skipped_for_kl':False,**diagnostics}

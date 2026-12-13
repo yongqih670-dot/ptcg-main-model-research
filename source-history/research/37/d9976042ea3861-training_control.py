@@ -1,0 +1,71 @@
+"""Cooperative GPU yield between operations; no process-clock freezing."""
+import os
+from pathlib import Path
+import time
+from .io import read_json,atomic_json,utcnow
+
+
+class ControlledTrainingStop(RuntimeError):
+    pass
+
+
+def publish_resource_control(output,run_id,lease_epoch,gpu):
+    output=Path(output).resolve()
+    if output.name!=run_id or type(lease_epoch) is not int or lease_epoch<1:raise ValueError('Resource control identity differs')
+    path=output/'resource-training-control.json';old=read_json(path) if path.exists() else None
+    if old and (old.get('run_id')!=run_id or old.get('lease_epoch')!=lease_epoch):raise ValueError('Prior resource control belongs to another lease')
+    reason=gpu.get('monitoring_unavailable')
+    if not reason and 'foreign_compute_pids_observed' not in gpu:reason='GPU observation incomplete'
+    if not reason and gpu['foreign_compute_pids_observed']:reason='External GPU compute process observed'
+    row={'run_id':run_id,'lease_epoch':lease_epoch,'sequence':old['sequence']+1 if old else 0,
+        'command':'pause' if reason else 'run','reason':str(reason or 'GPU telemetry valid; no external compute process')[:512],'at':utcnow()}
+    atomic_json(path,row);return row
+
+
+class TrainingControl:
+    def __init__(self,output,run_id,lease_epoch,deadline,progress):
+        self.output=Path(output).resolve();self.run_id=run_id;self.epoch=lease_epoch
+        if self.output.name!=run_id or type(lease_epoch) is not int or lease_epoch<1:raise ValueError('Training control identity differs')
+        self.deadline=deadline;self.progress=progress;self.seen={}
+    def event(self,stage,**fields):
+        folder=self.output/'control-events'
+        if folder.is_symlink():raise ValueError('Linked cooperative event directory')
+        paths=sorted(folder.glob('[0-9]'*6+'.json'))
+        if len(paths)>=256:raise ControlledTrainingStop('Bounded cooperative event journal full')
+        path=folder/f'{len(paths):06d}.json'
+        if path.exists():raise ValueError('Cooperative event publication conflict')
+        atomic_json(path,{'at':utcnow(),'run_id':self.run_id,'lease_epoch':self.epoch,
+            'process_id':os.getpid(),'sequence':len(paths),'stage':stage,'deadline_unix':self.deadline,**fields})
+    def request(self,name):
+        path=self.output/name
+        if path.is_symlink():raise ValueError('Linked training control request')
+        if not path.exists():return None
+        st=path.stat()
+        if st.st_size>4096 or hasattr(os,'getuid') and st.st_uid!=os.getuid():raise ValueError('Unowned/oversized training control request')
+        row=read_json(path)
+        if row.get('run_id')!=self.run_id or row.get('lease_epoch')!=self.epoch or row.get('command') not in ('run','pause','stop'):
+            raise ValueError('Foreign/stale training control request')
+        seq=row.get('sequence')
+        if type(seq) is not int or not 0<=seq<2**63 or not isinstance(row.get('reason'),str) or len(row['reason'])>512:
+            raise ValueError('Training control request envelope differs')
+        old=self.seen.get(name)
+        if old and (seq<old['sequence'] or seq==old['sequence'] and row!=old):raise ValueError('Training control request regressed/conflicted')
+        self.seen[name]=row;return row
+    def wait(self,margin=45):
+        paused=False;started=None;last=0
+        while True:
+            rows=[x for x in [self.request('manual-training-control.json'),self.request('resource-training-control.json')] if x]
+            if any(x['command']=='stop' for x in rows):raise ControlledTrainingStop('Verified experiment stop request')
+            reasons=[x['reason'] for x in rows if x['command']=='pause']
+            if not reasons:
+                if paused:
+                    elapsed=time.monotonic()-started;self.event('resumed_after_resource_pause',resource_pause_seconds=elapsed)
+                    self.progress('resumed_after_resource_pause',resource_pause_seconds=elapsed)
+                return
+            if time.time()>self.deadline-margin:raise ControlledTrainingStop('Resource pause reached unchanged checkpoint deadline')
+            now=time.monotonic()
+            if not paused:
+                paused=True;started=now;self.event('paused_for_resource',reasons=reasons)
+            if now-last>=10 or last==0:
+                self.progress('paused_for_resource',resource_pause_reasons=reasons,resource_pause_seconds=now-started);last=now
+            time.sleep(.25)

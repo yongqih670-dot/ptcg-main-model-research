@@ -1,0 +1,214 @@
+"""One registered original continuation, preserving samples, attempts and RNG."""
+import copy
+import os
+from pathlib import Path
+import time
+from .io import atomic_json, read_json, sha256, utcnow
+from .archive_prefix import canonical_hash
+
+
+def validate_scope(project, config, deadline, current_run_id=None):
+    project = Path(project)
+    original = project/'runs'/config['original_training_run_id']
+    names={'TR05':'20261025T174630Z_tr05-value-head-only_0d9af6',
+           'TR07':'20261025T212721Z_tr07-v01_2f8e6f'}
+    hypothesis=config.get('hypothesis_id')
+    if hypothesis not in names or original.name != names[hypothesis]:
+        raise ValueError('Continuation must name the registered first original attempt')
+    previous = read_json(original/'config.json')
+    attempts = read_json(original/'attempts.json')
+    if (previous.get('check_variant'), previous.get('hypothesis_id')) != ('fresh_scientific', hypothesis):
+        raise ValueError('Continuation parent is not the original fresh hypothesis')
+    if len(attempts) != 1 or abs(attempts[0]['seconds']-config['prior_training_seconds']) > .01:
+        raise ValueError('Original training expenditure changed or is incomplete')
+    if (config.get('training_attempt_index'), config.get('maximum_attempts')) != (2, 1):
+        raise ValueError('Only the original second training attempt remains')
+    seconds = deadline-time.time()
+    if not 0 < seconds <= 7200.5 or attempts[0]['seconds']+seconds > 14400.5:
+        raise ValueError('Original per-attempt/total training time exceeded')
+    from .remote_lease import validate_no_unreconciled_remote
+    validate_no_unreconciled_remote(project, {'remote_job':read_json(original/'remote-job.json')})
+    for run in (project/'runs').iterdir():
+        path = run/'config.json'
+        if path.exists() and read_json(path).get('check_variant') == 'derived_scientific' and read_json(path).get('hypothesis_id')==hypothesis:
+            if run.name==current_run_id and read_json(path)==config:continue
+            raise ValueError('Original second attempt already has a raw run')
+
+
+def prepare(root, job, ticket, manifest, engine_hash):
+    from .retained_source import resolve, checkpoint_reference
+    from .server_workspace import inside, admit
+    from .checkpoint_refs import _copy_immutable, commit_checkpoint
+    from .training_checkpoint import load_training_checkpoint
+    source, original = resolve(root, ticket['project_id'], manifest['existing_restore_source'])
+    point = checkpoint_reference(source, manifest['existing_restore_source'])
+    if original['mode'] != 'fresh_scientific' or manifest['training_config'] != original['training_config']:
+        raise ValueError('Continuation changed the scientific configuration or parent role')
+    clean={'checkpointed_for_control','checkpointed_at_soft_deadline','checkpointed_before_update_at_soft_deadline'}
+    if read_json(source/'progress.json').get('stage') not in clean:
+        raise ValueError('Continuation requires a clean complete-checkpoint stop')
+    admit(root, manifest['reserved_future_bytes'])
+    for ref, relative in [(point['checkpoint'], 'checkpoint.pt'), (point['prefix'], 'archive-prefix.json'),
+                          *[(r, r['path']) for r in point['pending']]]:
+        src = inside(root, source/ref['path'])
+        if src.stat().st_size != ref['bytes'] or sha256(src) != ref['sha256']:
+            raise ValueError('Inherited checkpoint or complete BO3 bytes changed')
+        dst = inside(root, job/relative);dst.parent.mkdir(parents=True,exist_ok=True)
+        # Both names are owned and immutable, within this same project. Future
+        # checkpoint saves use atomic replacement; tail eviction unlinks only
+        # the derived name. The terminal parent's bytes remain available.
+        before = src.stat()
+        os.link(src,dst)
+        after = src.stat();linked = dst.stat()
+        if (before.st_dev,before.st_ino,before.st_size,before.st_mtime_ns) != (after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns) or (linked.st_dev,linked.st_ino)!=(before.st_dev,before.st_ino):
+            raise ValueError('Inherited immutable link identity changed')
+    league_path = inside(root, source/'league.json')
+    if sha256(league_path) != manifest['source_league_sha256']:
+        raise ValueError('Original full league changed')
+    league = read_json(league_path)
+    members = {}
+    for row in league['snapshots']:
+        path = inside(root, source/row['path'])
+        if sha256(path) != row['sha256']:raise ValueError('Historical opponent bytes changed')
+        members[row['path']] = row['sha256']
+    if not members:raise ValueError('Original frozen league is missing')
+    atomic_json(job/'league.json', league)
+    inflight = manifest.get('source_inflight')
+    if inflight:
+        path = inside(root, source/'inflight.json')
+        if sha256(path) != inflight['sha256'] or path.stat().st_size != inflight['bytes']:
+            raise ValueError('Interrupted BO3 record changed')
+        _copy_immutable(path, inside(root, job/'inflight.json'))
+    prefix = read_json(job/'archive-prefix.json')
+    spec = {'prefix_path':'archive-prefix.json', 'prefix_sha256':point['prefix']['sha256'],
+            'initial_checkpoint_sha256':prefix['checkpoint']['sha256']}
+    # A derived owner gets its own generation zero. Copy the complete payload;
+    # never adopt a hot checkpoint or rewrite the immutable scientific origin.
+    derived = commit_checkpoint(job, job.name, ticket['lease_epoch'], 0, 'checkpoint.pt',
+                                'archive-prefix.json', [r['path'] for r in point['pending']], point['cursor'])
+    load_training_checkpoint(job, spec, ticket['lease_epoch'])
+    config = copy.deepcopy(manifest['training_config'])
+    config.update(project_path=str(root), engine_manifest_sha256=engine_hash,
+        archive_restore=spec, checkpoint_interval_seconds=600,
+        retire_consumed_with_second_checkpoint=True, cooperative_resource_control=True,
+        derived_resume_runtime_audit=True, online_archive={'maximum_pending_bytes':512*2**20})
+    if manifest.get('sampling_device')=='cpu':
+        if config.get('hypothesis_id')!='TR07' or not manifest.get('CPU_sampler_acceptance_sha256'):
+            raise ValueError('CPU collection requires exact recorded server acceptance')
+        config.update(sampling_device='cpu',checkpoint_transaction_hash_reuse=True)
+        cpu_source,cpu_manifest=resolve(root,ticket['project_id'],manifest['CPU_backend_source'])
+        fixture=inside(root,cpu_source/'CPU-sampling-reference.pt')
+        cpu_audit=read_json(cpu_source/'CPU-sampling-audit.json')
+        if (cpu_manifest.get('mode')!='cpu_sampler_check' or not cpu_audit.get('passed')
+                or cpu_audit.get('source_run_id')!=source.name
+                or sha256(fixture)!=manifest['CPU_backend_fixture_sha256']):
+            raise ValueError('Actual terminal CPU backend acceptance or current-model fixture differs')
+        config['CPU_backend_fixture']=str(fixture)
+    config['league']['retained_history'] = {'root':str(source), 'members':members}
+    for fixed in config['league']['fixed_opponents']:
+        fixed['files'] = {k.replace('\\','/'):v for k,v in fixed['files'].items()}
+    atomic_json(job/'payload-config.json', config)
+    atomic_json(job/'derived-inheritance.json', {'at':utcnow(), 'hypothesis_id':config['hypothesis_id'],
+        'original_training_attempt_index':2, 'source_run_id':source.name,
+        'source_point':point, 'derived_point':derived, 'prefix_unchanged':True,
+        'full_checkpoint_and_pending_bytes_unchanged':True, 'all_history_members':members,
+        'no_fresh_initializer':True, 'interrupted_BO3_excluded':bool(inflight),
+        'total_training_wall_seconds_max':14400, 'per_attempt_seconds_max':7200})
+    return config
+
+
+def audit_runtime(output, model, optimizer, saved, decisions, features, gpu_uuid, reference=False, fixture_reference=None):
+    import numpy as np
+    import torch
+    from .rl_core import rng_state, restore_rng, evaluate_decisions
+    from .fresh_compact import _draws
+    from .tensor_io import load_torch, atomic_torch_save
+    output = Path(output)
+    if len(saved['model']) != 127 or len(saved['optimizer']['state']) not in (0,97):
+        raise ValueError('Full model/optimizer coverage differs')
+    current = model.state_dict()
+    if set(current) != set(saved['model']):raise ValueError('Inherited model keys differ')
+    for key, value in current.items():
+        if not torch.equal(value.cpu(), saved['model'][key]) or not torch.isfinite(value).all():
+            raise ValueError('Inherited model tensor differs')
+    observed = optimizer.state_dict()
+    if observed['param_groups'] != saved['optimizer']['param_groups'] or set(observed['state']) != set(saved['optimizer']['state']):
+        raise ValueError('Inherited optimizer groups/keys differ')
+    for key, values in observed['state'].items():
+        old = saved['optimizer']['state'][key]
+        if set(values) != set(old):raise ValueError('Inherited optimizer slots differ')
+        for name, value in values.items():
+            if torch.is_tensor(value):
+                if not torch.equal(value.cpu(), old[name]) or not torch.isfinite(value).all():raise ValueError('Inherited optimizer tensor differs')
+            elif value != old[name]:raise ValueError('Inherited optimizer scalar differs')
+    state = rng_state();draws = _draws(state)
+    cpu_reference=None
+    if fixture_reference is not None:
+        cpu_reference=load_torch(fixture_reference,map_location='cpu',weights_only=False)
+        if set(cpu_reference['model'])!=set(saved['model']) or any(not torch.equal(v,saved['model'][k]) for k,v in cpu_reference['model'].items()):
+            raise ValueError('CPU backend reference is not the exact inherited current model')
+    fixture = cpu_reference['fixture'] if cpu_reference is not None else decisions[:48]
+    if len(fixture)!=48:raise ValueError('At least48 actual current-policy decisions required for strict recovery parity')
+    with torch.no_grad():logp, values, _ = evaluate_decisions(model, fixture, features.b.STOP)
+    error = float(np.max(np.abs(logp.cpu().numpy()-np.asarray([d['old_logp'] for d in fixture]))))
+    if error > 1e-4 or not torch.isfinite(logp).all() or not torch.isfinite(values).all():
+        raise ValueError('Derived conditional action logp parity exceeded original1e-4')
+    value_error=None
+    if cpu_reference is not None:
+        value_error=float((values.cpu()-cpu_reference['fixture_values']).abs().max())
+        if float((logp.cpu()-cpu_reference['fixture_logp']).abs().max())>1e-4 or value_error>2e-4:
+            raise ValueError('Actual CPU/GPU conditional probability/value parity exceeded original tolerance')
+    result = {'draws':draws, 'logp':logp.cpu(), 'values':values.cpu(), 'gpu_uuid':gpu_uuid,
+              'cursor':{k:saved[k] for k in ['version','trained_decisions','next_series_id']}}
+    path = output/'derived-gpu-reference.pt'
+    if reference:atomic_torch_save(path, result, replace=False)
+    else:
+        previous = load_torch(path, map_location='cpu', weights_only=False)
+        a = previous['draws'];b = draws
+        if (previous['gpu_uuid'] != gpu_uuid or previous['cursor'] != result['cursor'] or a['python'] != b['python']
+            or not np.array_equal(a['numpy'], b['numpy']) or not torch.equal(a['torch'], b['torch'])
+            or not torch.equal(a['cuda'], b['cuda']) or not torch.equal(previous['logp'], result['logp'])
+            or not torch.equal(previous['values'], result['values'])):
+            raise ValueError('Derived same-GPU fresh-process output/RNG differs')
+    restore_rng(state)
+    atomic_json(output/('derived-gpu-bootstrap.json' if reference else 'derived-gpu-restore.json'),
+        {'at':utcnow(), 'complete':True, 'model_tensors':127, 'optimizer_states':len(observed['state']),
+         'conditional_logp_checks':48, 'conditional_logp_max_error':error, 'conditional_logp_tolerance':1e-4,
+         'CPU_GPU_fixture_reference_used':cpu_reference is not None,'CPU_GPU_value_max_error':value_error,
+         'CPU_GPU_value_tolerance':2e-4 if cpu_reference is not None else None,
+         'cursor':result['cursor'], 'pending_decisions':len(decisions), 'gpu_uuid':gpu_uuid,
+         'same_GPU_fresh_process_rng_and_outputs_exact':not reference, 'optimizer_steps_executed':0,
+         'sampling_rng_restored_after_probe':True})
+
+
+def audit_entry(ticket_path):
+    import torch
+    from .server_workspace import owned_root, inside
+    from .training_control import TrainingControl
+    from .training_checkpoint import load_training_checkpoint
+    from .rl_resume import resume_journal
+    from .rl_core import load_full_actor, optimizer_for, restore_rng
+    ticket = read_json(ticket_path)
+    root = owned_root(ticket['project_root'], ticket['project_id']);job = inside(root, ticket['job_directory'])
+    if os.environ.get('PTCG_JOB_RUN_ID') != job.name or os.environ.get('CUDA_VISIBLE_DEVICES') != ticket['gpu_uuid']:
+        raise ValueError('Derived GPU audit identity differs')
+    control = TrainingControl(job, job.name, ticket['lease_epoch'], float(os.environ['PTCG_JOB_DEADLINE_UNIX']),
+        lambda stage,**kw:atomic_json(job/'progress.json', {'at':utcnow(), 'stage':stage, **kw}))
+    control.wait(90);config = read_json(job/'payload-config.json')
+    torch.set_num_threads(2);torch.backends.cuda.matmul.allow_tf32=False
+    model, features, _ = load_full_actor(job/'control'/config['bundle_path'], config['parent_model_sha256'], 'cuda', device_guard=lambda:control.wait(90))
+    if torch.cuda.device_count() != 1:raise ValueError('Derived audit must see exactly one GPU')
+    settings = config['ppo'];optimizer = optimizer_for(model, settings['actor_learning_rate'], settings['value_head_learning_rate'])
+    loaded = load_training_checkpoint(job, config['archive_restore'], ticket['lease_epoch']);saved = loaded['saved']
+    model.load_state_dict(saved['model'], strict=True);optimizer.load_state_dict(saved['optimizer']);restore_rng(saved['rng'])
+    journal = resume_journal(job, saved, loaded['archive_spec'], loaded['digest'])
+    if journal['rng_after'] is not None:restore_rng(journal['rng_after'])
+    control.wait(90)
+    audit_runtime(job, model, optimizer, saved, journal['decisions'], features, ticket['gpu_uuid'], reference=True,
+        fixture_reference=config.get('CPU_backend_fixture'))
+
+
+if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser();parser.add_argument('--ticket', required=True)
+    audit_entry(parser.parse_args().ticket)

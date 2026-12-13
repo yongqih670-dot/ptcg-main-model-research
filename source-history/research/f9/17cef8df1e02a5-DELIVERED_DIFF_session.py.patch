@@ -1,0 +1,56 @@
+--- v23/session.py
++++ v24/session.py
+@@ -1,5 +1,6 @@
+ """One foreground SSH process; requests are strictly serial on its same pipes."""
+ import hashlib,json,os,queue,subprocess,threading,time
++from owned_processes import OwnedProcesses
+ class SessionError(RuntimeError):
+     def __init__(self,report):super().__init__(report.get('primary_error'));self.report=report
+ def retryable_preauth(report):
+@@ -8,12 +9,13 @@
+       'Authenticated to' not in text and 'Sending command:' not in text and not report.get('stderr_truncated') and
+       ('Exceeded MaxStartups' in text or 'kex_exchange_identification' in text or 'connect to host' in text and 'timed out' in text))
+ class Session:
+-    def __init__(self,command,params,folder,whole_limit=600,hello_limit=20):
++    def __init__(self,command,params,folder,whole_limit=600,hello_limit=20,expected_uid=1005,transport_kind="SSH"):
+         self.params=params;self.folder=folder;folder.mkdir(exist_ok=True);self.start=time.monotonic();self.deadline=self.start+whole_limit
+         self.q=queue.Queue(8);self.errors=[];self.abort=threading.Event();self.threads=[];self.writer=None;self.stderr=bytearray();self.seq=0;self.inflight=False;self.finished=False
+         self.report={'session_id':params['session_id'],'started_mono':self.start,'whole_limit':whole_limit,'hello':None,'request_pipe_bytes':0,'requests_completed':0,'requests':[],'primary_error':None,'cleanup_errors':[],
+-                     'stderr':'','stderr_bytes':0,'stderr_truncated':False,'returncode':None,'reaped':False,'session_terminal':None,'SSH_processes_started':1}
++                     'stderr':'','stderr_bytes':0,'stderr_truncated':False,'returncode':None,'reaped':False,'session_terminal':None,'SSH_processes_started':1 if transport_kind=='SSH' else 0,'transport_kind':transport_kind,'local_processes_started':1}
+         self.child=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=0)
++        self.owned=OwnedProcesses(self.child)
+         def output():
+             try:
+                 while not self.abort.is_set():
+@@ -42,9 +44,10 @@
+             t=threading.Thread(target=fn,daemon=True);t.start();self.threads.append(t)
+         try:
+             hello=self.next(min(self.deadline,self.start+hello_limit))
+-            assert hello['event']=='SESSION_HELLO' and hello['session_id']==params['session_id'] and hello['uid']==1005 and hello['pid']>0
++            assert hello['event']=='SESSION_HELLO' and hello['session_id']==params['session_id'] and hello['uid']==expected_uid and hello['pid']>0
+             assert hello['inner_source_sha256']==params['inner_source_sha256'] and hello['server_files_written']==0
+             self.report['hello']=hello
++            self.owned.refresh()
+         except BaseException as e:self.fail(e)
+     def next(self,until):
+         while True:
+@@ -123,13 +126,16 @@
+         self.finish();raise SessionError(self.report)
+     def finish(self):
+         if self.finished:return
+-        self.finished=True;self.abort.set()
++        self.finished=True;self.abort.set();self.owned.refresh()
+         if self.child.poll() is None:
+             try:self.child.wait(timeout=.2)
+             except subprocess.TimeoutExpired:
+-                self.child.kill()
++                self.report['cleanup_errors'].extend(self.owned.stop())
++                if self.child.poll() is None:self.child.kill()
+                 try:self.child.wait(timeout=.5)
+                 except BaseException as e:self.report['cleanup_errors'].append('reap: '+str(e))
++        if self.owned.alive():self.report['cleanup_errors'].extend(self.owned.stop())
++        self.report['owned_process_terminal_proof']=self.owned.proof()
+         self.report['returncode']=self.child.poll();self.report['reaped']=self.child.poll() is not None
+         try:self.child.stdin.close()
+         except BaseException as e:self.report['cleanup_errors'].append('stdin close: '+str(e))

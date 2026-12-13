@@ -1,0 +1,25 @@
+--- v23/case_evidence.py
++++ v24/case_evidence.py
+@@ -2,6 +2,7 @@
+ import math,time
+ from round_scope import ROOT,read,sha,save
+ from performance_legacy import validate_complete,read_job_report
++from control_lifecycle import required_clock
+ def validate_gpu(folder,variant,protocol):
+  raw=read_job_report(folder);s=validate_complete(raw,'B',variant);fee=read(folder/'receipt.json');trace=raw['shared_GPU_load']
+  if raw['terminal']['ExecMainStatus']!='0' or raw['terminal']['ControlGroup'] or raw['watchdog']['child_returncode']!=0 or not fee['terminal_proven'] or fee['charged_seconds']>10200:raise ValueError('Actual normal GPU terminal required')
+@@ -11,11 +12,12 @@
+  ar=read(folder/'archive-receipt.json');fixed=protocol['initial_archive_cache_by_arm']['B']
+  if ar['initial_cache_policy']!=fixed['policy'] or ar['initial_cache_hashes']!=fixed['hashes']:raise ValueError('Identical original-input-only initial cache missing')
+  return raw,s
++def fee_terminal(folder):return read(folder/'receipt.json')['terminal_proven']
++
+ def complete_required(index,case,folder,protocol,start_ns):
+  variant=protocol['order'][index]['variant'];raw,s=validate_gpu(folder,variant,protocol);case_dir=ROOT/'reports'/('case-'+str(index));catalog=read(case_dir/'COMPLETE_ORIGINAL_CATALOG.json');cost=read(case_dir/'CPU_ARCHIVE_COST.json')
+  if not catalog['census_exact'] or not catalog['all_original_server_bytes_freshly_hashed'] or not catalog['all_exact_local_original_bytes_verified'] or cost['status']!='PASS' or not cost['terminal_proven']:raise ValueError('Full mandatory original retention incomplete')
+- end_ns=time.monotonic_ns();seconds=(end_ns-start_ns)/1e9
+- if not math.isfinite(seconds) or seconds<=0:raise ValueError('Same-controller monotonic timer missing')
++ end_ns,seconds=required_clock(start_ns,dict(originals_verified=True,archive_durable=True,application_terminal=True,session_closed=cost['terminal_proven'],terminal_proven=fee_terminal(folder),cleanup_complete=True,native_exit=int(raw['terminal']['ExecMainStatus'])))
+  marker={'status':'REQUIRED_COMPLETION_DURABLE','case':case,'index':index,'protocol_sha256':sha(ROOT/'PERFORMANCE_PROTOCOL.json'),'start_monotonic_ns':start_ns,'end_monotonic_ns':end_ns,'primary_end_to_end_seconds':seconds,'GPU_job_seconds':read(folder/'receipt.json')['charged_seconds'],'required_CPU_archive_seconds':cost['charged_seconds'],'all_mandatory_originals_ACKs_and_normal_native_terminal':True,'timer_boundary':'Before GPU wrapper admission through all required CPU source-census/hash/byte retention and final census. Independent report audit only starts after this end.','original_catalog_sha256':sha(case_dir/'COMPLETE_ORIGINAL_CATALOG.json'),'original_proofs_sha256':sha(case_dir/'VERIFIED_ORIGINALS.json'),'GPU_original_report_sha256':sha(folder/'stdout.json'),'CPU_cost_sha256':sha(case_dir/'CPU_ARCHIVE_COST.json')}
+  save(case_dir/'CASE_REQUIRED_COMPLETE.json',marker);return marker
+ def witness(index):

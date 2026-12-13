@@ -1,0 +1,147 @@
+"""Official Kaggle CABT v2 BO3, one in-flight series per process.
+
+The official interpreter is used unchanged, including draws and round resets.
+Timing here is Python-callable timing, not a submitted Linux container benchmark.
+"""
+import argparse
+import contextlib
+import io
+import json
+import math
+import time
+import traceback
+from collections import Counter
+from pathlib import Path
+
+from .agents import ProtocolAgent
+from .io import append_series, atomic_json, read_json, read_series, utcnow
+
+
+def quantile(values, q):
+    if not values:
+        return None
+    v = sorted(values)
+    return v[min(len(v) - 1, math.ceil(q * len(v)) - 1)]
+
+
+def load_official(output):
+    diagnostics = io.StringIO()
+    with contextlib.redirect_stdout(diagnostics):
+        from kaggle_environments import make
+    Path(output, "optional-environment-imports.log").write_text(
+        diagnostics.getvalue(), encoding="utf-8")
+    return make
+
+
+def play_series(make, config, series_id, output):
+    seat = series_id % 2
+    names = [None, None]
+    names[seat], names[1 - seat] = config["candidate"], config["reference"]
+    policies = [ProtocolAgent(name, config["deck"], i,
+                             config["policy_seed"] + series_id * 2 + i)
+                for i, name in enumerate(names)]
+    started = time.perf_counter()
+    env = make("cabt", configuration={"version": 2, "bo": 3})
+    error = None
+    try:
+        env.run(policies)
+    except Exception:
+        error = traceback.format_exc()
+    statuses = [s.status for s in env.state]
+    rewards = [s.reward for s in env.state]
+    if error or statuses != ["DONE", "DONE"]:
+        result = "error"
+    else:
+        result = "win" if rewards[seat] == 1 else "loss" if rewards[seat] == -1 else "draw"
+    # Framework timing includes its Agent wrapper, used separately from raw policy time.
+    framework_usage = {}
+    initial_budget = 600.0
+    for step in env.steps:
+        for i, player in enumerate(step):
+            obs = player.observation
+            if obs.get("current") and "round" in obs.current:
+                key = f"{i}:{obs.current['round']}"
+                used = initial_budget - obs.remainingOverageTime
+                framework_usage[key] = max(framework_usage.get(key, 0.0), used)
+    row = {
+        "series_id": series_id, "finished_at": utcnow(), "candidate_seat": seat,
+        "names": names, "result": result, "statuses": statuses, "rewards": rewards,
+        "round_results": getattr(env, "result", None), "steps": len(env.steps),
+        "seconds": time.perf_counter() - started,
+        "seat_round_calls": [dict(p.round_calls) for p in policies],
+        "seat_round_starts": [p.round_starts for p in policies],
+        "contexts": [dict(p.contexts) for p in policies],
+        "policy_invalid_count": sum(p.invalid for p in policies),
+        "policy_latency_p99_seconds": [quantile(p.durations, .99) for p in policies],
+        "policy_latency_max_seconds": [max(p.durations, default=0) for p in policies],
+        "policy_round_seconds": [dict(p.round_seconds) for p in policies],
+        "framework_round_seconds_max_observed": framework_usage,
+        "error": error,
+    }
+    if series_id < config.get("save_replays_first", 2) or result == "error":
+        atomic_json(Path(output, f"episode-{series_id:05d}.json"), env.toJSON())
+        atomic_json(Path(output, f"agent-logs-{series_id:05d}.json"), env.logs)
+    # Interpreter frees the battle on normal finish; only explicitly free after exception.
+    if error:
+        from kaggle_environments.envs.cabt.cg.game import battle_finish
+        from kaggle_environments.envs.cabt.cg.sim import Battle
+        if Battle.battle_ptr:
+            battle_finish()
+            Battle.battle_ptr = None
+    return row
+
+
+def summarize(rows):
+    counts = Counter(r["result"] for r in rows)
+    n = len(rows)
+    return {
+        "series_count": n, "wins": counts["win"], "draws": counts["draw"],
+        "losses": counts["loss"], "errors": counts["error"],
+        "score_with_errors_counted_as_losses": (counts["win"] + .5 * counts["draw"]) / n if n else None,
+        "seats": dict(Counter(r["candidate_seat"] for r in rows)),
+        "series_seconds_total": sum(r["seconds"] for r in rows),
+        "invalid_actions": sum(r["policy_invalid_count"] for r in rows),
+        "timeouts": sum("TIMEOUT" in r["statuses"] for r in rows),
+        "round_count_histogram": dict(Counter(sum(r["round_results"]) for r in rows if r["round_results"])),
+        "scope": "official Windows BO3 callable harness; protocol validation, not strength acceptance",
+    }
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--config", type=Path, required=True)
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--stop-after-new-series", type=int)
+    args = p.parse_args()
+    config = read_json(args.config)
+    args.output.mkdir(exist_ok=True, parents=True)
+    rows = read_series(args.output / "series.jsonl", recover_tail=True)
+    completed = {r["series_id"] for r in rows}
+    if any(i < 0 or i >= config["series_count"] for i in completed):
+        raise ValueError("Existing series IDs do not match the frozen config")
+    make = load_official(args.output)
+    new_count = 0
+    for series_id in range(config["series_count"]):
+        if series_id in completed:
+            continue
+        row = play_series(make, config, series_id, args.output)
+        append_series(args.output / "series.jsonl", row)
+        rows.append(row)
+        new_count += 1
+        atomic_json(args.output / "progress.json", {
+            "at": utcnow(), "completed_series": len(rows), "target_series": config["series_count"],
+            "last_series_id": series_id})
+        if row["result"] == "error":
+            atomic_json(args.output / "metrics.json", summarize(rows))
+            raise RuntimeError(f"Series {series_id} failed; inspect saved episode/log")
+        if args.stop_after_new_series and new_count >= args.stop_after_new_series:
+            break
+    metrics = summarize(rows)
+    metrics["complete"] = len(rows) == config["series_count"]
+    atomic_json(args.output / "metrics.json", metrics)
+    print(json.dumps(metrics))
+
+
+if __name__ == "__main__":
+    main()
+

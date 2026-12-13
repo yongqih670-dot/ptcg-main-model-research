@@ -1,0 +1,99 @@
+"""TR18 source-bound engineering/science roles on the immutable v2 codec."""
+import base64,hashlib,json,os,re
+from pathlib import Path
+from .io import read_json,sha256
+from .tr18_scope import AUTH,validate_remote
+from .framework_v3_runtime import flags
+
+SWITCHES={'control_cache':True,'journal_cache':True,'outbox_cache':True,'capacity_transaction':False,'progress_coalescing':True,'exit_evidence':True}
+REQUIRED=('both_arm_native_GPU_acceptance','A_original_PPO_same_input_within_repeatability',
+ 'B_complete_game_full_BPTT','B_hidden_and_full_distribution_replay',
+ 'B_partial_PPO_and_next_step_within_repeatability','both_arm_all_RNG_exact',
+ 'both_arm_two_points_cold_restored','both_arm_archive_ACK_verified',
+ 'whole_BO3_frozen_opponent_and_history_verified','reliable_cadence_and_outbox_keepalive_verified',
+ 'capacity_and_process_identity_verified','inference_adapter_privacy_reset_verified')
+
+def validate_report(row):
+ if row.get('complete') is not True or row.get('scientific_decision_credit')!=0 or any(row.get(k) is not True for k in REQUIRED):
+  raise ValueError('TR18 real two-arm difference acceptance is incomplete')
+ return row
+
+def validate_manifest_local(root,config):
+ root=Path(root);ref=config['framework_v3_manifest']
+ if sha256(root/ref['path'])!=ref['sha256']:raise ValueError('TR18 runtime manifest changed')
+ bound=read_json(root/ref['path'])
+ if bound['authority']!=AUTH or bound['optimizations']!=SWITCHES:raise ValueError('TR18 runtime scope changed')
+ for name,digest in bound['runtime_sources'].items():
+  if sha256(root/name)!=digest:raise ValueError('TR18 runtime source changed: '+name)
+ return bound
+
+def manifest_fields(root,config):
+ validate_manifest_local(root,config);ref=config['framework_v3_manifest']
+ result={'framework_v3_manifest_sha256':ref['sha256'],
+  'framework_v3_manifest_base64':base64.b64encode((Path(root)/ref['path']).read_bytes()).decode(),
+  'framework_v3_optimizations':SWITCHES,'TR18_native_acceptance':config['engineering_only']}
+ if not config['engineering_only']:
+  proof=config['TR18_acceptance_bundle'];raw=(Path(root)/proof['path']).read_bytes()
+  if hashlib.sha256(raw).hexdigest()!=proof['sha256']:raise ValueError('TR18 acceptance bundle changed')
+  validate_report(json.loads(raw))
+  result['TR18_acceptance_bundle']={'sha256':proof['sha256'],'base64':base64.b64encode(raw).decode()}
+ return result
+
+def admit_ticket(root,job,ticket,manifest):
+ from .server_workspace import inside
+ raw=base64.b64decode(manifest['framework_v3_manifest_base64'],validate=True)
+ if len(raw)>160*2**10 or hashlib.sha256(raw).hexdigest()!=manifest['framework_v3_manifest_sha256']:
+  raise ValueError('TR18 runtime manifest transport changed')
+ bound=json.loads(raw)
+ if bound['authority']!=AUTH or bound['optimizations']!=SWITCHES or manifest['framework_v3_optimizations']!=SWITCHES:
+  raise ValueError('TR18 delivered switches differ')
+ for name,digest in bound['runtime_sources'].items():
+  if sha256(inside(root,job/'control'/name))!=digest:raise ValueError('TR18 source package differs: '+name)
+ with (job/'framework-v3-native-manifest.json').open('xb') as stream:
+  stream.write(raw);stream.flush();os.fsync(stream.fileno())
+ engineering=manifest.get('engineering_only')
+ if type(engineering) is not bool or manifest.get('TR18_native_acceptance')!=engineering:raise ValueError('TR18 role differs')
+ ticket.update(framework_v3_approved=True,framework_v3_manifest_sha256=manifest['framework_v3_manifest_sha256'],
+  TR18_framework_role='engineering' if engineering else 'scientific')
+ if not engineering:
+  proof=manifest['TR18_acceptance_bundle'];data=base64.b64decode(proof['base64'],validate=True)
+  if len(data)>256*2**10 or hashlib.sha256(data).hexdigest()!=proof['sha256']:raise ValueError('TR18 actual acceptance differs')
+  report=validate_report(json.loads(data))
+  if report['framework_v3_manifest_sha256']!=manifest['framework_v3_manifest_sha256']:raise ValueError('TR18 acceptance runtime differs')
+  ticket['TR18_acceptance_bundle_sha256']=proof['sha256']
+
+def payload_fields(manifest):
+ result={k:manifest[k] for k in ('framework_v3_manifest_sha256','framework_v3_optimizations','TR18_native_acceptance')}
+ if not manifest['engineering_only']:result['TR18_acceptance_bundle_sha256']=manifest['TR18_acceptance_bundle']['sha256']
+ return result
+
+def admitted_switches(config,output):
+ output=Path(output).resolve();ticket=read_json(output/'ticket.json')
+ if (ticket['run_id'],str(ticket['lease_epoch']))!=(os.environ.get('PTCG_JOB_RUN_ID'),os.environ.get('PTCG_JOB_LEASE_EPOCH')):
+  raise ValueError('TR18 process identity differs')
+ validate_remote(ticket['TR13_runtime_scope'],ticket['mode'],ticket['new_diagnostic_identity'])
+ role='engineering' if config.get('TR18_native_acceptance') else 'scientific'
+ if ticket.get('TR18_framework_role')!=role or ticket.get('framework_v3_approved') is not True:raise ValueError('TR18 role not admitted')
+ digest=config['framework_v3_manifest_sha256'];path=output/'framework-v3-native-manifest.json'
+ if ticket['framework_v3_manifest_sha256']!=digest or sha256(path)!=digest:raise ValueError('TR18 runtime binding differs')
+ bound=read_json(path);package=Path(__file__).resolve().parents[1]
+ if bound['authority']!=AUTH or bound['optimizations']!=SWITCHES or flags(config['framework_v3_optimizations'])!=SWITCHES:
+  raise ValueError('TR18 runtime switches differ')
+ for name,wanted in bound['runtime_sources'].items():
+  file=(package/name).resolve()
+  if not file.is_relative_to(package) or file.is_symlink() or sha256(file)!=wanted:raise ValueError('TR18 runtime source changed')
+ if role=='scientific' and ticket.get('TR18_acceptance_bundle_sha256')!=config.get('TR18_acceptance_bundle_sha256'):
+  raise ValueError('TR18 actual acceptance binding missing')
+ os.environ['PTCG_TR15_V3_ACTIVE']='1';os.environ['PTCG_TR15_JOB_DIRECTORY']=str(output)
+ return dict(SWITCHES)
+
+def observe(role,output,epoch=None):
+ from .tr16_framework import observe as original
+ return original(role,output,epoch)
+
+def storage_ceiling(ticket):
+ from .storage_profile import ticket_ceiling
+ validate_remote(ticket['TR13_runtime_scope'],ticket['mode'],ticket['new_diagnostic_identity'])
+ hard=ticket_ceiling(ticket)
+ if hard!=240*2**30 or ticket.get('workspace_hard_max_bytes')!=hard:raise ValueError('TR18 signed capacity differs')
+ return hard

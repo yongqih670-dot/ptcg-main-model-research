@@ -1,0 +1,1 @@
+# synthetic exact CLI entry; never execute

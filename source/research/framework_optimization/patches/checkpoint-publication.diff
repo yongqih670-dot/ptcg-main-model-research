@@ -1,0 +1,58 @@
+--- baseline/ptcg_lab/checkpoint_refs.py
++++ source/fo/checkpoint_refs.py
+@@ -7,11 +7,11 @@
+ from pathlib import Path
+ import shutil
+ import tempfile
+-from .archive_ack import safe_target,may_evict
+-from .archive_prefix import canonical_hash,relative_path
+-from .io import atomic_json,read_json,sha256
+-from .bounded_io import environment_context
+-from .bounded_read import environment_read_context
++from ptcg_lab.archive_ack import safe_target,may_evict
++from ptcg_lab.archive_prefix import canonical_hash,relative_path
++from ptcg_lab.io import atomic_json,read_json,sha256
++from ptcg_lab.bounded_io import environment_context
++from ptcg_lab.bounded_read import environment_read_context
+ 
+ 
+ def sync_directory(path):
+@@ -61,7 +61,7 @@
+     return index
+ 
+ 
+-def _copy_immutable(source,destination,root=None,verified=None):
++def _copy_immutable(source,destination,root=None,verified=None,immutable_hardlink=False):
+     destination.parent.mkdir(parents=True,exist_ok=True)
+     if destination.exists():
+         if verified is None or root is None:
+@@ -70,6 +70,9 @@
+             same=checked_reference(root,source.relative_to(root).as_posix(),verified)['sha256']==checked_reference(root,destination.relative_to(root).as_posix(),verified)['sha256']
+         if not same:raise ValueError('Checkpoint generation path conflict')
+         return
++    if immutable_hardlink:
++        from .immutable_link import publish_link
++        if publish_link(source,destination,root):return
+     context=environment_context()
+     if context is not None:
+         reader=environment_read_context()
+@@ -87,7 +90,7 @@
+         if temporary is not None and temporary.exists():temporary.unlink()
+ 
+ 
+-def commit_checkpoint(root,run_id,lease_epoch,generation,checkpoint_path,prefix_path,pending_paths,cursor,*,_verified=None):
++def commit_checkpoint(root,run_id,lease_epoch,generation,checkpoint_path,prefix_path,pending_paths,cursor,*,_verified=None,immutable_hardlink=False):
+     root=Path(root).resolve();index_path=root/'checkpoint-commits/index.json'
+     verified={} if _verified is None else _verified
+     if type(generation) is not int or generation<0:raise ValueError('Invalid checkpoint generation')
+@@ -104,8 +107,8 @@
+     if len({p['path'] for p in pending})!=len(pending):raise ValueError('Duplicate pending reference')
+     cp_relative=f"checkpoint-commits/objects/cp-{checkpoint_source['sha256']}.pt"
+     prefix_relative=f"checkpoint-commits/objects/prefix-{prefix_source['sha256']}.json"
+-    _copy_immutable(root/checkpoint_path,safe_target(root,cp_relative),root,verified)
+-    _copy_immutable(root/prefix_path,safe_target(root,prefix_relative),root,verified)
++    _copy_immutable(root/checkpoint_path,safe_target(root,cp_relative),root,verified,immutable_hardlink)
++    _copy_immutable(root/prefix_path,safe_target(root,prefix_relative),root,verified,immutable_hardlink)
+     checkpoint_stored=checked_reference(root,cp_relative,verified);prefix_stored=checked_reference(root,prefix_relative,verified)
+     if (checkpoint_stored['sha256'],checkpoint_stored['bytes'])!=(checkpoint_source['sha256'],checkpoint_source['bytes']) or (prefix_stored['sha256'],prefix_stored['bytes'])!=(prefix_source['sha256'],prefix_source['bytes']):
+         raise ValueError('Copied recovery bytes differ from verified source')

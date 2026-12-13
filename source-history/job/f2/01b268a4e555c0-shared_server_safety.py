@@ -1,0 +1,146 @@
+"""Mandatory admission for shared-host jobs, independent of research budgets."""
+from pathlib import Path
+from .io import read_json,sha256
+
+
+REMOTE_KINDS={'server_environment','server_boundary_audit','server_resource_audit','remote_train_ppo','remote_training_check'}
+ENTRYPOINTS={
+    'server_environment':'ptcg_lab/server_environment.py',
+    'server_boundary_audit':'ptcg_lab/server_boundary_audit.py',
+    'remote_train_ppo':'ptcg_lab/server_trial.py',
+    'remote_training_check':'ptcg_lab/server_trial.py',
+}
+
+
+def _evidence(root,spec):
+    root=Path(root).resolve();path=(root/spec['path']).resolve()
+    if root not in path.parents or sha256(path)!=spec['sha256']:raise RuntimeError('Shared-server safety evidence changed')
+    return read_json(path)
+
+
+def validate_shared_server_job(root,config,state):
+    kind=config.get('job_kind')
+    if kind not in REMOTE_KINDS:return
+    gate=state.get('shared_server_safety',{})
+    if not gate.get('authorization'):raise RuntimeError('Shared-server resource authorization is missing')
+    authorization=_evidence(root,gate['authorization'])
+    if authorization.get('allowed_gpu_indices')!=[4,5,6,7] or authorization.get('maximum_concurrent_gpus')!=1:
+        raise RuntimeError('Shared-server authorization differs from latest user scope')
+    if kind=='server_resource_audit':
+        if not 0<config.get('audit_total_io_bytes_max',0)<=64*2**20:
+            raise RuntimeError('Resource audit exceeds its bounded I/O payload')
+        return
+    if kind in ('remote_training_check','remote_train_ppo'):
+        spec=gate.get('short_training_entrypoint_review')
+        if not spec or not gate.get('staged_authorization'):raise RuntimeError('Staged training entrypoint not reviewed')
+        review=_evidence(root,spec);_evidence(root,gate['staged_authorization'])
+        if review.get('authorization_sha256')!=gate['staged_authorization']['sha256']:
+            raise RuntimeError('Staged training authorization binding changed')
+        environment=_evidence(root,review['actual_environment_evidence'])
+        if not environment.get('complete') or not environment.get('remote_environment_installed_and_cpu_smoke_verified'):
+            raise RuntimeError('Actual complete private Linux environment is required')
+        sources=review.get('sources',{})
+        required={'ptcg_lab/server_trial.py','ptcg_lab/server_trial_agent.py','ptcg_lab/server_trial_worker.py',
+                  'ptcg_lab/server_environment_agent.py','ptcg_lab/staged_environment.py','ptcg_lab/systemd_job.py',
+                  'ptcg_lab/server_workspace.py','ptcg_lab/ssh_stream.py','ptcg_lab/rl_audit.py','ptcg_lab/train_ppo.py',
+                  'ptcg_lab/rl_core.py','ptcg_lab/rl_collector.py','ptcg_lab/rl_engine_worker.py','scripts/run_experiment.py'}
+        if not required.issubset(sources):raise RuntimeError('Short training execution dependencies not bound')
+        for relative,digest in sources.items():
+            path=(Path(root)/relative).resolve()
+            if Path(root).resolve() not in path.parents or sha256(path)!=digest:
+                raise RuntimeError('Staged training source changed after review')
+        if config.get('workers')!=1 or config.get('maximum_attempts')!=1 or not config.get('engineering_only') or not config.get('model_selection_forbidden'):
+            raise RuntimeError('This route only permits one bounded engineering check/trial')
+        if kind=='remote_train_ppo':
+            if config.get('gpu_index') not in authorization['allowed_gpu_indices'] or config.get('trial_wall_seconds')!=600:
+                raise RuntimeError('Short trial must use one authorized GPU for at most600s')
+            if not config.get('basic_correctness_evidence'):raise RuntimeError('Actual CPU actor/cg/restart acceptance is missing')
+            basic=_evidence(root,config['basic_correctness_evidence'])
+            if not basic.get('complete') or not basic.get('basic_cpu_correctness_passed'):
+                raise RuntimeError('CPU basic correctness did not pass')
+        return
+    if kind=='server_environment' and config.get('preparation_mode') in ('staged_direct_recovery','staged_range_repair'):
+        # Latest explicit user staging replaces only the old all-I/O prerequisite.
+        # Kernel limits and project ownership are checked in the service before pip.
+        if not gate.get('staged_authorization') or not gate.get('environment_entrypoint_acceptance'):
+            raise RuntimeError('Staged installation authorization/review is missing')
+        staged=_evidence(root,gate['staged_authorization'])
+        review=_evidence(root,gate['environment_entrypoint_acceptance'])
+        if (staged.get('preserve_all_old_costs_run_counts_stopping_decisions_and_final_reserves') is not True
+                or review.get('authorization_sha256')!=gate['staged_authorization']['sha256']):
+            raise RuntimeError('Staged authorization binding differs')
+        policy=read_json(Path(root)/'research/autonomy/policy.json')
+        safety=policy['execution']['hybrid']['shared_server_safety']
+        if not safety.get('staged_execution') or not safety.get('hostwide_io_is_background_only'):
+            raise RuntimeError('Effective policy has not activated staged installation')
+        boundary=_evidence(root,review['prior_boundary_evidence'])
+        if not all(boundary.get(k) is True for k in ['actual_server_boundary_checks_passed',
+                   'wrong_invocation_stop_rejected','same_parent_and_child_identities_terminated',
+                   'actual_unreconciled_lease_gate_rejected_new_computation']):
+            raise RuntimeError('Required actual stop/identity evidence is missing')
+        sources=review.get('sources',{})
+        required={'ptcg_lab/server_environment.py','ptcg_lab/server_environment_agent.py',
+                  'ptcg_lab/server_environment_worker.py','ptcg_lab/staged_environment.py',
+                  'ptcg_lab/server_workspace.py','ptcg_lab/systemd_job.py','ptcg_lab/ssh_stream.py',
+                  'ptcg_lab/io.py','ptcg_lab/bounded_io.py','ptcg_lab/bounded_read.py','ptcg_lab/io_pacing.py'}
+        if not required.issubset(sources):raise RuntimeError('Staged entrypoint dependencies not bound')
+        for relative,digest in sources.items():
+            path=(Path(root)/relative).resolve()
+            if Path(root).resolve() not in path.parents or sha256(path)!=digest:
+                raise RuntimeError('Staged installation source changed after review')
+        if config.get('workers')!=1 or config.get('maximum_attempts')!=1:
+            raise RuntimeError('Staged installation must be single worker/attempt')
+        if config.get('installation_scope_seconds_max')!=3600 or config.get('prior_installation_scope_seconds',0)<=0:
+            raise RuntimeError('Original installation scope must remain charged')
+        if config.get('preparation_mode')=='staged_range_repair':
+            spec=config.get('forward_repair_contract')
+            if not spec:raise RuntimeError('Forward repair has no immutable preregistration')
+            contract=_evidence(root,spec)
+            if (contract.get('old_attempts_and_stops_preserved') is not True
+                    or config.get('forward_cumulative_installation_seconds_max')!=contract.get('cumulative_installation_seconds_ceiling')
+                    or contract.get('new_repair_wall_seconds_max',0)>3600
+                    or 'ptcg_lab/range_artifacts.py' not in sources):
+                raise RuntimeError('Forward engineering repair scope differs')
+        return
+    if not gate.get('acceptance'):
+        raise RuntimeError('Shared-server CPU/memory/I/O and isolation acceptance is pending')
+    acceptance=_evidence(root,gate['acceptance'])
+    required=['directory_ownership_and_realpath','cpu_kernel_limit','memory_kernel_limit',
+              'io_all_descendants_covered','io_throttle_exercised','io_excess_stops_owned_unit',
+              'guard_failure_stops_owned_unit','disk_reserve_and_workset_stop','control_transfer_io_paced',
+              'kernel_block_io_upper_bound_present','exited_child_kernel_block_io_retained',
+              'zombie_has_independent_kernel_coverage','monitor_loss_stops_owned_unit',
+              'clean_payload_completion','private_inprocess_pip_install','same_pid_exec_io_accounting','exit_barrier_acknowledged']
+    if any(acceptance.get('checks',{}).get(name) is not True for name in required):
+        raise RuntimeError('Shared-server resource acceptance is incomplete')
+    if acceptance.get('authorization_sha256')!=gate['authorization']['sha256']:
+        raise RuntimeError('Shared-server acceptance used another authorization')
+    if not config.get('shared_guard_profile_sha256') or config['shared_guard_profile_sha256']!=acceptance.get('profile_sha256'):
+        raise RuntimeError('Job does not use the verified shared-server resource profile')
+    # A passed synthetic guard must not silently authorize old unguarded
+    # installation/training entrypoints merely because a config copies its hash.
+    route=acceptance.get('approved_entrypoints',{}).get(kind)
+    entrypoint=ENTRYPOINTS.get(kind)
+    if not route or route.get('entrypoint')!=entrypoint:
+        raise RuntimeError('Shared-server execution entrypoint has no integrated guard acceptance')
+    sources=route.get('sources',{})
+    required_sources={entrypoint,'ptcg_lab/process_guardian.py','ptcg_lab/systemd_job.py',
+                      'ptcg_lab/server_workspace.py','ptcg_lab/unit_io_guard.py','ptcg_lab/host_block_io.py',
+                      'ptcg_lab/io.py','ptcg_lab/io_pacing.py','ptcg_lab/ssh_stream.py','ptcg_lab/bounded_io.py','ptcg_lab/tensor_io.py','ptcg_lab/bounded_read.py'}
+    if kind=='server_environment':
+        required_sources.update({'ptcg_lab/server_environment_agent.py','ptcg_lab/server_environment_worker.py'})
+    if not required_sources.issubset(sources):
+        raise RuntimeError('Guard acceptance does not bind all execution dependencies')
+    for relative,digest in sources.items():
+        path=(Path(root)/relative).resolve()
+        if Path(root).resolve() not in path.parents or not path.is_file() or sha256(path)!=digest:
+            raise RuntimeError('Guarded execution source changed after acceptance')
+
+
+def validate_gpu_choice(authorization,device,compute_processes):
+    if device['index'] not in authorization['allowed_gpu_indices']:
+        raise RuntimeError('GPU is outside administrator-authorized range')
+    if authorization['maximum_concurrent_gpus']!=1:raise RuntimeError('Only one authorized GPU may be selected')
+    if any(row['gpu_uuid']==device['uuid'] for row in compute_processes):raise RuntimeError('Authorized GPU has existing compute users')
+    if device['memory_used_mib']>64 or device['utilization_percent']>1:raise RuntimeError('Authorized GPU is not idle')
+    return device['uuid']

@@ -1,0 +1,110 @@
+"""Finite, identity-checked user services for the hybrid server worker only.
+
+No timers, recurring jobs, account changes, or arbitrary shell commands.
+Actual service/cgroup behavior must still be validated on the target Linux host.
+"""
+import os
+from pathlib import Path,PurePosixPath
+import re
+import subprocess
+import time
+
+
+KINDS={'environment_setup':'environment_worker.py','training_check':'training_check.py','train_ppo':'training_worker.py',
+       'supervisor_audit':'boundary_worker.py'}
+PROPERTIES=('LoadState','ActiveState','SubState','InvocationID','ExecMainPID','ExecMainCode','ExecMainStatus',
+            'ExecMainStartTimestampMonotonic','ExecMainExitTimestampMonotonic','MemoryPeak','MemoryMax',
+            'RuntimeMaxUSec','TimeoutStopUSec','ControlGroup','Result')
+
+
+def _unit(value):
+    if not re.fullmatch(r'ptcg-hybrid-[a-z0-9-]{8,80}\.service',value):raise ValueError('Unowned systemd unit name')
+    return value
+
+
+def _inside(root,value):
+    root=PurePosixPath(root);path=PurePosixPath(value)
+    if not path.is_absolute() or '..' in path.parts or root not in path.parents:raise ValueError('Server worker path outside project')
+    return str(path)
+
+
+def service_command(ticket,now=None):
+    now=time.time() if now is None else now;unit=_unit(ticket['unit']);kind=ticket['kind']
+    if kind not in KINDS:raise ValueError('Unsupported server execution role')
+    root=PurePosixPath(ticket['project_root'])
+    if not root.is_absolute() or '..' in root.parts:raise ValueError('Invalid project root')
+    remaining=ticket['deadline_unix']-now
+    if not 60<=remaining<=7200.5:raise ValueError('Server wall limit outside project policy')
+    memory=ticket['memory_max_bytes'];workspace=ticket['workspace_hard_max_bytes']
+    grace=ticket.get('stop_grace_seconds',45)
+    if type(grace) is not int or not 1<=grace<=45:raise ValueError('Invalid bounded stop grace')
+    if type(memory) is not int or not 0<memory<=22*2**30:raise ValueError('Server memory cap exceeds project policy')
+    if type(workspace) is not int or not 0<workspace<=10*2**30:raise ValueError('Workspace cap exceeds hybrid policy')
+    worker=_inside(root,root/'control'/KINDS[kind]);jobdir=_inside(root,ticket['job_directory'])
+    ticket_path=_inside(root,ticket['ticket_path'])
+    if ticket.get('python_kind','system') not in ('system','venv'):raise ValueError('Invalid worker interpreter')
+    if kind=='train_ppo' and ticket.get('python_kind')!='venv':raise ValueError('PPO requires project Python environment')
+    python=str(root/'.venv/bin/python') if ticket.get('python_kind')=='venv' else '/usr/bin/python3'
+    environment={'PYTHONDONTWRITEBYTECODE':'1','OMP_NUM_THREADS':'1','MKL_NUM_THREADS':'1','OPENBLAS_NUM_THREADS':'1',
+                 'PTCG_JOB_RUN_ID':ticket['run_id'],'PTCG_JOB_DEADLINE_UNIX':str(ticket['deadline_unix']),
+                 'TMPDIR':str(root/'tmp'),'PIP_NO_INDEX':'1','PIP_NO_CACHE_DIR':'1'}
+    if kind=='train_ppo':
+        gpu=ticket.get('gpu_uuid','')
+        if not re.fullmatch(r'GPU-[0-9a-f-]{36}',gpu):raise ValueError('Unverified GPU UUID')
+        environment['CUDA_VISIBLE_DEVICES']=gpu
+    else:environment['CUDA_VISIBLE_DEVICES']=''
+    command=['systemd-run','--user','--quiet','--unit='+unit,'--service-type=exec','--expand-environment=no',
+             '--remain-after-exit','--working-directory='+str(root),
+             '--property=RuntimeMaxSec='+str(int(remaining-50)),
+             '--property=TimeoutStopSec='+str(grace)+'s','--property=KillMode=control-group','--property=SendSIGKILL=yes',
+             '--property=MemoryMax='+str(memory),'--property=MemorySwapMax=0','--property=TasksMax=512',
+             '--property=StandardOutput=append:'+jobdir+'/stdout.log','--property=StandardError=append:'+jobdir+'/stderr.log']
+    for key,value in environment.items():
+        if '\n' in value or '\r' in value:raise ValueError('Invalid service environment value')
+        command+=['--setenv='+key+'='+value]
+    return command+[python,'-B',worker,'--ticket',ticket_path]
+
+
+def user_manager_environment():
+    if os.name!='posix':raise RuntimeError('User service operations require target Linux')
+    runtime=Path('/run/user')/str(os.getuid());bus=runtime/'bus'
+    if not bus.exists():raise RuntimeError('Existing user service manager unavailable')
+    return dict(os.environ,XDG_RUNTIME_DIR=str(runtime),DBUS_SESSION_BUS_ADDRESS='unix:path='+str(bus))
+
+
+def inspect_service(unit):
+    _unit(unit)
+    command=['systemctl','--user','show',unit,'--no-pager',*[f'--property={p}' for p in PROPERTIES]]
+    result=subprocess.run(command,text=True,capture_output=True,timeout=15,env=user_manager_environment())
+    properties=dict(line.split('=',1) for line in result.stdout.splitlines() if '=' in line)
+    if result.returncode and properties.get('LoadState')!='not-found':raise RuntimeError('Cannot inspect owned service')
+    properties['unit']=unit;return properties
+
+
+def identity(properties,boot_id):
+    if properties.get('LoadState')!='loaded' or not re.fullmatch('[0-9a-f]{32}',properties.get('InvocationID','')):
+        raise ValueError('Service invocation identity not established')
+    return {'unit':properties['unit'],'invocation_id':properties['InvocationID'],
+            'start_monotonic':properties['ExecMainStartTimestampMonotonic'],'host_boot_id':boot_id}
+
+
+def terminal(properties):
+    return (properties.get('LoadState')=='not-found' or properties.get('ActiveState') in ('failed','inactive')
+            or (properties.get('ActiveState')=='active' and properties.get('SubState')=='exited'))
+
+
+def stop_verified(handle):
+    properties=inspect_service(handle['unit']);boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    if identity(properties,boot)!=handle:raise RuntimeError('Service identity changed; refusing stop')
+    subprocess.run(['systemctl','--user','stop',handle['unit']],check=True,timeout=55,env=user_manager_environment())
+    after=inspect_service(handle['unit'])
+    if not terminal(after):raise RuntimeError('Owned service did not terminate')
+    return after
+
+
+def start_verified(ticket):
+    command=service_command(ticket);previous=inspect_service(ticket['unit'])
+    if previous.get('LoadState')!='not-found':raise RuntimeError('Owned unit name already exists; query it instead of launching twice')
+    subprocess.run(command,check=True,capture_output=True,text=True,timeout=20,env=user_manager_environment())
+    properties=inspect_service(ticket['unit']);boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    return identity(properties,boot),properties

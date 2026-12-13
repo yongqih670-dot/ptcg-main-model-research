@@ -1,0 +1,53 @@
+"""Exclusive finite engineering launcher, independent immutable receipts."""
+import argparse,ast,base64,datetime,hashlib,json,os,shlex,subprocess,time,uuid
+from pathlib import Path
+import psutil
+ROOT=Path(__file__).resolve().parent;PROJECT=ROOT.parents[4]
+def main():
+ p=argparse.ArgumentParser();p.add_argument('worker');p.add_argument('--kind',choices=['CPU','GPU'],default='CPU');p.add_argument('--seconds',type=int,default=1800);p.add_argument('--reserve-gib',type=float,default=2);p.add_argument('--cores',type=int,default=1);p.add_argument('arguments',nargs='*');a=p.parse_args()
+ if not 0<a.seconds<=(5400 if a.kind=='GPU' else 1800) or a.cores not in (1,2,4):raise ValueError('Original engineering/hardware limits')
+ if psutil.virtual_memory().available<8*2**30 or psutil.disk_usage(str(PROJECT)).free<20*2**30:raise RuntimeError('Local memory/free reserve')
+ state=json.loads((PROJECT/'research/autonomy/state.json').read_text('utf-8-sig'));policy=json.loads((PROJECT/'research/autonomy/policy.json').read_text('utf-8-sig'))['budget']
+ if state.get('active_run_id') or state.get('active_job'):raise RuntimeError('Scientific controller has active heavy work')
+ previous={'CPU':1.6655555555555555,'GPU':.0881074999999934}
+ for q in (ROOT/'reports').glob('job-*/receipt.json'):
+  d=json.loads(q.read_text());previous[d['kind']]+=d['charged_seconds']/3600
+ for kind in ('CPU','GPU'):
+  k=kind.lower();available=policy[k+'_job_wall_hours_max']-policy[k+'_job_wall_hours_reserved_final']-state['budget_used'][k+'_job_wall_hours']-previous[kind]
+  if available<(a.seconds/3600 if kind==a.kind else 0):raise RuntimeError('Ordinary cumulative budget exhausted')
+ suffix=uuid.uuid4().hex[:10];case='framework-v4-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-'+suffix
+ out=ROOT/'reports'/('job-'+case);out.mkdir()
+ owner={'pid':os.getpid(),'created':psutil.Process().create_time(),'case':case,'at':datetime.datetime.now(datetime.timezone.utc).isoformat(),'kind':'isolated_framework_engineering','science_credit':0}
+ lock=PROJECT/'research/autonomy/job.lock'
+ with lock.open('x') as f:json.dump(owner,f);f.flush();os.fsync(f.fileno())
+ start=time.monotonic();terminal=False;launched=False
+ try:
+  files=[]
+  for q in sorted(ROOT.rglob('*.py')):
+   rel=q.relative_to(ROOT)
+   if any(x in rel.parts for x in ('reports','__pycache__')):continue
+   data=q.read_bytes();ast.parse(data,filename=str(q));files.append({'path':rel.as_posix(),'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest(),'data':base64.b64encode(data).decode()})
+  for name in ['INPUT_SOURCES.json']:
+   data=(ROOT/name).read_bytes();files.append({'path':name,'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest(),'data':base64.b64encode(data).decode()})
+  manifest=[{k:v for k,v in x.items() if k!='data'} for x in files]
+  (out/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
+  packet={'case':case,'suffix':suffix,'files':files,'project_id':'00000000-0000-0000-0000-4000ec5b6d9f','client_time':time.time(),
+   'kind':a.kind,'maximum_seconds':a.seconds,'reserved_bytes':int(a.reserve_gib*2**30),'CPU_cores':a.cores,'worker':a.worker,'arguments':a.arguments,
+   'authority':'2026-11-07 direct user: complete full framework optimization for subsequent formal activation; isolated engineering, no science/controller transfer.',
+   'manifest_sha256':hashlib.sha256(json.dumps(manifest,sort_keys=True).encode()).hexdigest()}
+  (out/'REQUEST.json').write_text(json.dumps({k:v for k,v in packet.items() if k!='files'},indent=2),encoding='utf-8')
+  code='import base64;exec(base64.b64decode('+repr(base64.b64encode((ROOT/'remote_job.py').read_bytes()).decode())+'))'
+  command=['ssh','-T','-i',r'C:/Users/project_user\.ssh\project_key','-p','22022','-o','IdentitiesOnly=yes','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=10','project_user@192.0.2.1','/usr/bin/python3','-B','-c',shlex.quote(code)]
+  launched=True;r=subprocess.run(command,input=json.dumps(packet),text=True,capture_output=True,timeout=a.seconds+90)
+  (out/'stdout.json').write_text(r.stdout,encoding='utf-8');(out/'stderr.txt').write_text(r.stderr,encoding='utf-8')
+  if r.returncode:raise RuntimeError(r.stderr[-4000:])
+  d=json.loads(r.stdout);terminal=d['terminal']['MainPID']=='0'
+  print(json.dumps({'case':case,'returncode':d['returncode'],'wall_seconds':d['wall_seconds'],'summary':d.get('summary'),'stderr':d['stderr'][-3000:]}))
+  if d['returncode']:raise RuntimeError('Finite engineering case failed; immutable evidence retained')
+ finally:
+  (out/'receipt.json').write_text(json.dumps({'aggregation_id':case,'kind':a.kind,'charged_seconds':time.monotonic()-start,'science_credit':0,'terminal_proven':terminal,'no_wait_exemption':True},indent=2),encoding='utf-8')
+  if terminal or not launched:
+   current=json.loads(lock.read_text())
+   if current.get('pid')==owner['pid'] and current.get('created')==owner['created']:lock.unlink()
+  else:print('Unproven terminal: retain lock for identity-bound reconciliation; never clear by elapsed time alone.')
+if __name__=='__main__':main()

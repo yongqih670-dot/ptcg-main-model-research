@@ -1,0 +1,87 @@
+"""Finite serial S0/S1/S2 development experiment, fixed410slots per arm."""
+from pathlib import Path
+import copy,math,os,subprocess,sys,time
+import psutil
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
+from ptcg_lab.io import read_json,atomic_json,sha256,utcnow
+from ptcg_lab.processes import KillOnCloseJob
+SP=ROOT/'research/autonomy/state.json';PP=ROOT/'research/autonomy/policy.json';LP=ROOT/'research/autonomy/latest-continuation.json'
+
+
+def ref(path):return {'path':path.relative_to(ROOT).as_posix(),'sha256':sha256(path)}
+
+
+def save(state):
+    state['updated_at']=utcnow();atomic_json(SP,state);latest=read_json(LP)
+    latest.update(at=utcnow(),HS1=state['forward_phases']['HS1'],current_phase=state['current_phase'],
+        next_action=state['forward_phases']['HS1']['next_action'],budget_snapshot=state['budget_used']);atomic_json(LP,latest)
+
+
+def main():
+    program=Path(sys.argv[1]).resolve();assert program.is_relative_to(ROOT);config=read_json(program);folder=program.parent
+    end=time.time()+86400
+    for binding in config['sources']:assert sha256(ROOT/binding['path'])==binding['sha256']
+    state=read_json(SP);phase=state['forward_phases']['HS1'];assert not state['active_run_id'] and not phase.get('search_finite_sequence')
+    identity={'pid':os.getpid(),'created':psutil.Process().create_time(),'program':ref(program),'deadline_unix':end,'controller_thread_id':state['controller_thread_id']}
+    phase['search_finite_sequence']=identity;atomic_json(folder/'process.json',identity);save(state)
+    schedule=read_json(ROOT/config['schedule']['path']);assert sha256(ROOT/config['schedule']['path'])==config['schedule']['sha256']
+    settings=config['settings'];last_durations=config['forecast_BO3_seconds'];index=0
+    def amend(remaining_seconds,raws,ticket,evidence):
+        state=read_json(SP);phase=state['forward_phases']['HS1'];policy=read_json(PP);assert state['active_run_id'] is None
+        seconds=max(remaining_seconds*1.3,ticket);old={'phase_CPU':phase['CPU_hours_max'],'project_CPU':policy['budget']['cpu_job_wall_hours_max'],'phase_evaluation_raw':phase['raw_limits']['evaluation'],'project_research_raw':policy['budget']['executed_research_experiments_max']}
+        phase['CPU_hours_max']=max(phase['CPU_hours_max'],math.ceil(phase['CPU_seconds_charged']/3600+seconds/3600));phase['combined_hours_max']=phase['CPU_hours_max']+phase['GPU_hours_max']
+        policy['budget']['cpu_job_wall_hours_max']=max(policy['budget']['cpu_job_wall_hours_max'],math.ceil(state['budget_used']['cpu_job_wall_hours']+seconds/3600+12))
+        phase['raw_limits']['evaluation']=max(phase['raw_limits']['evaluation'],len(phase['evaluation_run_ids'])+raws)
+        policy['budget']['executed_research_experiments_max']=max(policy['budget']['executed_research_experiments_max'],state['budget_used']['executed_research_experiments']+math.ceil(raws*1.3)+6)
+        override=policy['execution']['forward_phase_overrides']['HS1'];override.update(CPU_hours_max=phase['CPU_hours_max'],combined_hours_max=phase['combined_hours_max'],raw_limits=phase['raw_limits'])
+        receipt=folder/f'budget-{len(phase["budget_amendments"])+1:03}.json';atomic_json(receipt,{'at':utcnow(),'authority':phase['authority'],'actual_evidence':evidence,'remaining_seconds':remaining_seconds,'minimum_new_ticket_seconds':ticket,'old':old,
+            'new':{'phase_CPU':phase['CPU_hours_max'],'project_CPU':policy['budget']['cpu_job_wall_hours_max'],'phase_evaluation_raw':phase['raw_limits']['evaluation'],'project_research_raw':policy['budget']['executed_research_experiments_max']},
+            'rule':'Measured remaining need plus30pct, only future budgets/tickets; old fees/attempts/deadlines retained','final8GPU12CPU6raw_unchanged':True})
+        phase['budget_amendments'].append(ref(receipt));atomic_json(PP,policy);save(state)
+    try:
+        for arm in ('S0','S1','S2'):
+            completed=0;previous=None;last_steps=0
+            for segment in range(6):
+                for binding in config['sources']:assert sha256(ROOT/binding['path'])==binding['sha256'],'Frozen search source changed'
+                state=read_json(SP);phase=state['forward_phases']['HS1'];assert state['active_run_id'] is None and state['controller_thread_id']==identity['controller_thread_id']
+                setting=copy.deepcopy(settings[arm]);remaining=410-completed
+                return_seconds=max(600,math.ceil(1.3*remaining*config['forecast_bytes_per_BO3']/config['measured_return_bytes_per_second'])+180)
+                estimate=remaining*last_durations[arm]+return_seconds+180
+                ticket=min(21600,max(3600,math.ceil(estimate*1.3/300)*300))
+                assert return_seconds+300<ticket and time.time()+ticket+60<end
+                future=[a for a in ('S0','S1','S2') if a not in phase.get('search_completed',{})]
+                total=estimate+sum(410*last_durations[a]+settings[a]['return_reserve_seconds'] for a in future if a!=arm)
+                needed=math.ceil(estimate/21600)+sum(max(1,math.ceil((410*last_durations[a]+settings[a]['return_reserve_seconds'])/21600)) for a in future if a!=arm)
+                amend(total,needed,ticket,config['measurement'])
+                state=read_json(SP);phase=state['forward_phases']['HS1'];setting.update(ticket_seconds=ticket,return_reserve_seconds=return_seconds)
+                if previous:setting['previous_run']=previous
+                if arm=='S2':setting['analysis_inputs']={a:phase['search_completed'][a]['series'] for a in ('S0','S1')}
+                phase['search_job_configurations']['search_native']=setting;phase.update(status='search_evaluation',active_stage='native_'+arm,next_action='Finish frozen410BO3 per S0/S1/S2 and both predeclared comparisons; no PPO admission yet')
+                state['current_phase']='HS1_FROZEN_D_SEARCH_'+arm;save(state)
+                index+=1;command=[str(ROOT/'.venv/Scripts/python.exe'),'-X','utf8','-u','-B',str(ROOT/'scripts/hs1_cpu_job.py'),'search_native','--seconds',str(ticket)]
+                owner=KillOnCloseJob()
+                try:
+                    with (folder/f'{index:02}-{arm}.stdout.log').open('wb') as out,(folder/f'{index:02}-{arm}.stderr.log').open('wb') as err:
+                        child=subprocess.Popen(command,cwd=ROOT,stdout=out,stderr=err);owner.assign(child.pid);code=child.wait(timeout=ticket+60)
+                    assert code==0,'Original search raw failed; keep all outcomes and repair from its original source'
+                finally:owner.close()
+                state=read_json(SP);phase=state['forward_phases']['HS1'];rid=phase['last_evaluation_run_id'];run=ROOT/'runs'/rid
+                result=read_json(run/'metrics.json');assert result['candidate_id']==arm
+                now=result['series_returned'];assert now>completed
+                assert result['summary']['errors']==0,'Search reliability failed; retain the error slot and stop, never replace it silently'
+                if result['complete']:
+                    output=ROOT/setting['output_folder'];phase.setdefault('search_completed',{})[arm]={'run_id':rid,'metrics':ref(output/'metrics.json'),'series':ref(output/'series.jsonl')}
+                    save(state);break
+                previous=rid;last_durations[arm]=max(last_durations[arm],result['summary']['series_seconds_total']/now);completed=now
+            else:raise RuntimeError('Fixed410slots remain incomplete after six finite segments; preserve progress')
+        state=read_json(SP);phase=state['forward_phases']['HS1'];source=ROOT/settings['S2']['output_folder']/'SEARCH_COMPARISON_RESULTS.json';result=read_json(source)
+        assert result['complete'] and result['actual_BO3']==1230
+        phase['search_result']=ref(source);phase['status']='search_promising' if result['search_promising_gate_passed'] else 'search_not_supported';phase['active_stage']='search_stage_complete'
+        phase['next_action']='Prepare fixed T0/T1 real difference and on-policy search-distillation only' if result['search_promising_gate_passed'] else 'Search failed frozen promising gate; report complete results and stop this conditional route'
+        phase['PPO_training_admitted']=False;state['current_phase']='HS1_SEARCH_STAGE_COMPLETE';save(state)
+        atomic_json(folder/'COMPLETE.json',{'at':utcnow(),'search_result':ref(source),'promising':result['search_promising_gate_passed'],'no_new_training_or_champion_or_submission':True})
+    except BaseException as exc:
+        atomic_json(folder/'STOPPED.json',{'at':utcnow(),'type':type(exc).__name__,'reason':str(exc)[:1200],'all_original_runs_fees_and_results_retained':True});raise
+
+
+if __name__=='__main__':main()

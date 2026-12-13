@@ -1,0 +1,149 @@
+--- before/pilot_supervisor.py
++++ after/pilot_supervisor.py
+@@ -1,33 +1,59 @@
+-"""Finite test-child supervision, not a research dispatcher or scheduler."""
++"""Finite test-child supervision; the Popen handle is the exit authority."""
+ import json,os,subprocess,time
+ from pathlib import Path
+ import psutil
+ from ptcg_lab.processes import KillOnCloseJob
+ 
+-def run(command,*,cwd,console,receipt,progress,stop_file):
++def sample_family(process,created,bound,job):
++    """A root/descendant may exit at every psutil call; PID reuse is an error."""
++    if process.create_time()!=created:raise RuntimeError('Owned pilot PID identity changed')
++    family=[process,*process.children(recursive=True)];io_total=[0,0];rss=0
++    for p in family:
++        try:
++            observed=p.create_time()
++            if p.pid not in bound:
++                if not p.is_running():continue
++                job.assign(p.pid);bound[p.pid]=observed
++            if observed!=bound[p.pid]:raise RuntimeError('Owned descendant PID reused')
++            rss+=p.memory_info().rss;io=p.io_counters();io_total[0]+=io.read_bytes;io_total[1]+=io.write_bytes
++        except psutil.NoSuchProcess:continue
++    return rss,io_total
++
++def _write(path,value):
++    p=Path(path);tmp=p.with_name(p.name+'.partial');tmp.write_text(json.dumps(value,indent=2),encoding='utf-8');os.replace(tmp,p)
++
++def bind_job(child,job):
++    if job.handle:
++        if not job.kernel.AssignProcessToJobObject(job.handle,int(child._handle)):
++            import ctypes
++            error=ctypes.get_last_error()
++            if child.poll() is None:raise ctypes.WinError(error)
++            return False  # actual handle confirms exit before job assignment
++    else:job.assign(child.pid)
++    return True
++
++def run(command,*,cwd,console,receipt,progress,stop_file,context=None):
+     started=time.monotonic();job=KillOnCloseJob();samples=[];peak=0;last_signature=None;last_progress=time.monotonic();stalled=False
++    child=None;created=None;monitor_error=None;code=None;exits_during_sample=0
++    report=dict(schema=2,status='launching',command=list(command),started_at=time.time(),administrative_total_time_cap=None,context=context)
++    _write(receipt,report)
+     try:
+         with Path(console).open('wb') as output:
+             child=subprocess.Popen(command,cwd=cwd,stdout=output,stderr=subprocess.STDOUT,start_new_session=os.name!='nt',creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=='nt' else 0)
+-            process=psutil.Process(child.pid);created=process.create_time()
+-            if job.handle:
+-                if not job.kernel.AssignProcessToJobObject(job.handle,int(child._handle)):
+-                    import ctypes
+-                    raise ctypes.WinError(ctypes.get_last_error())
+-            else:job.assign(child.pid)
++            bind_job(child,job)
++            try:process=psutil.Process(child.pid);created=process.create_time()
++            except psutil.NoSuchProcess:process=None
++            report.update(status='running',PID=child.pid,created=created);_write(receipt,report)
+             bound={child.pid:created}
+             while child.poll() is None:
+-                if process.create_time()!=created:raise RuntimeError('Owned pilot PID identity changed')
+-                family=[process,*process.children(recursive=True)];io_total=[0,0];rss=0
+-                for p in family:
+-                    try:
+-                        if p.pid not in bound:
+-                            captured=p.create_time()
+-                            if not p.is_running():continue
+-                            job.assign(p.pid);bound[p.pid]=captured
+-                        if p.create_time()!=bound[p.pid]:raise RuntimeError('Owned descendant PID reused')
+-                        rss+=p.memory_info().rss;io=p.io_counters();io_total[0]+=io.read_bytes;io_total[1]+=io.write_bytes
+-                    except psutil.NoSuchProcess:pass
++                try:
++                    if process is None:raise psutil.NoSuchProcess(child.pid)
++                    rss,io_total=sample_family(process,created,bound,job)
++                except psutil.NoSuchProcess:
++                    # Exit can race poll/create_time/children. Only wait knows code.
++                    exits_during_sample+=1
++                    if child.poll() is not None:break
++                    time.sleep(.01);continue
+                 peak=max(peak,rss)
+                 stamp=Path(progress).stat().st_mtime_ns if Path(progress).exists() else 0
+                 signature=(*io_total,stamp)
+@@ -39,15 +65,23 @@
+             if stalled:
+                 try:child.wait(timeout=30)
+                 except subprocess.TimeoutExpired:
+-                    if process.create_time()!=created:raise RuntimeError('Refuse stop of changed identity')
+                     if os.name=='nt':job.close()
+                     else:
+                         import signal
+-                        if os.getpgid(child.pid)!=child.pid:raise RuntimeError('Owned child group changed')
++                        if process.create_time()!=created or os.getpgid(child.pid)!=child.pid:raise RuntimeError('Owned child identity/group changed')
+                         os.killpg(child.pid,signal.SIGTERM)
+                     child.wait(timeout=30)
+             code=child.wait()
+-        report=dict(returncode=code,seconds=time.monotonic()-started,PID=child.pid,created=created,owned_tree_peak_RSS_observed_bytes=peak,
+-                    samples=samples,no_progress_stop=stalled,administrative_total_time_cap=None)
+-        Path(receipt).write_text(json.dumps(report,indent=2),encoding='utf-8');return report
+-    finally:job.close()
++    except BaseException as error:
++        monitor_error=repr(error);job.close()
++        if child is not None:
++            try:code=child.wait(timeout=30)
++            except subprocess.TimeoutExpired:code=None
++        raise
++    finally:
++        job.close()
++        report.update(status='monitor_error' if monitor_error else 'terminal',returncode=code,exitcode_source='Popen.wait' if code is not None else None,
++            seconds=time.monotonic()-started,PID=child.pid if child else None,created=created,monitor_error=monitor_error,
++            owned_tree_peak_RSS_observed_bytes=peak,samples=samples,no_progress_stop=stalled,exits_during_sample=exits_during_sample,finished_at=time.time())
++        _write(receipt,report)
++    return report
+--- before/pipeline.py
++++ after/pipeline.py
+@@ -303,33 +303,6 @@
+             owner.update(phase='terminal',at=time.time());atomic_json(V2/'reports/pilot-owner.json',owner)
+ 
+ def run_sequence(protocol):
+-    from pilot_supervisor import run as run_child
+-    results=[]
+-    for repeat,order in enumerate(protocol['rotation']):
+-        for kind in order:
+-            path=V2/'reports'/f'pipeline-{kind}-{repeat}.json'
+-            if not path.exists():
+-                report=run_child([sys.executable,'-B',str(Path(__file__)),'--case',kind,'--repeat',str(repeat)],cwd=ROOT,
+-                    console=V2/'reports'/f'worker-{kind}-{repeat}.txt',receipt=V2/'reports'/f'worker-{kind}-{repeat}.json',
+-                    progress=V2/'reports'/f'live-{kind}-{repeat}.json',stop_file=V2/'STOP')
+-                if report['returncode']:raise RuntimeError('Fixed engineering worker failed; retain receipts and diagnose, no blind restart')
+-            result=read(path)
+-            if not (V2/'reports'/f'cold-{kind}-{repeat}.json').exists():
+-                report=run_child([sys.executable,'-B',str(Path(__file__)),'--cold',kind,'--repeat',str(repeat)],cwd=ROOT,
+-                    console=V2/'reports'/f'cold-worker-{kind}-{repeat}.txt',receipt=V2/'reports'/f'cold-worker-{kind}-{repeat}.json',
+-                    progress=V2/'reports'/f'cold-{kind}-{repeat}.json',stop_file=V2/'STOP')
+-                if report['returncode']:raise RuntimeError('Fresh cold acceptance failed')
+-            worker=read(V2/'reports'/f'worker-{kind}-{repeat}.json');cold=read(V2/'reports'/f'cold-worker-{kind}-{repeat}.json')
+-            result['whole_worker_and_cold_seconds']=worker['seconds']+cold['seconds'];atomic_json(path,result)
+-            results.append(result)
+-    digests={r['final_model_optimizer_digest'] for r in results};rngs={r['final_RNG_digest'] for r in results};starts={r['before_update_rng_digest'] for r in results}
+-    if len(digests)!=1 or len(rngs)!=1 or len(starts)!=1:raise ValueError('Variant model/optimizer/RNG parity failed')
+-    summary={}
+-    for kind in protocol['variants']:
+-        samples=[r for r in results if r['kind']==kind];walls=[r['whole_worker_and_cold_seconds'] for r in samples]
+-        summary[kind]=dict(n=len(samples),median_seconds=statistics.median(walls),minimum_seconds=min(walls),maximum_seconds=max(walls),samples_seconds=walls)
+-    for kind in protocol['variants']:summary[kind]['local_replay_speedup_vs_baseline']=summary['baseline4']['median_seconds']/summary[kind]['median_seconds']
+-    atomic_json(V2/'reports/PIPELINE_RESULT.json',dict(complete=True,summary=summary,full_state_optimizer_rng_exact_parity=True,
+-        native_server_end_to_end_speedup=None,scientific_decision_credit=0,local_replay_only=True))
+-    print(json.dumps(summary,indent=2))
++    import acceptance_schedule
++    return acceptance_schedule.run_sequence(sys.modules[__name__],protocol)
+ if __name__=='__main__':main()

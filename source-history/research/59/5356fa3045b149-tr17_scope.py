@@ -1,0 +1,110 @@
+"""Direct fixed-science A/B authority; one controller, counted bounded jobs."""
+from pathlib import Path
+import hashlib,json,math
+from .io import read_json,sha256
+
+AUTH={'path':'research/autonomy/authorizations/TR17-full-scheme-AB-confirmed-20261104.json',
+ 'sha256':'c419e2989d3fc6a58b77d5c245a7c373139280ec9435886c99440239b0393647'}
+BASE=839120
+TARGET=939120
+ENGINEERING_AUDITS={'tr17_parent_forks','tr17_cadence','tr17_runtime_cpu'}
+
+def scoped(config):return config.get('forward_phase')=='TR17'
+
+def validate(root,config,state=None):
+ if not scoped(config):return None
+ root=Path(root);state=state or read_json(root/'research/autonomy/state.json')
+ if sha256(root/AUTH['path'])!=AUTH['sha256'] or config.get('TR17_authorization')!=AUTH:
+  raise ValueError('TR17 direct authority differs')
+ phase=state.get('forward_phases',{}).get('TR17')
+ if not phase or phase.get('authority')!=AUTH or phase['status'] not in ('preparing','active'):
+  raise ValueError('TR17 phase is absent or closed')
+ if phase.get('user_stop') or state.get('current_user_pause') or (root/'research/autonomy/STOP').exists():
+  raise ValueError('User stop/pause applies to TR17')
+ if config.get('TR17_protocol')!=phase['protocol'] or sha256(root/phase['protocol']['path'])!=phase['protocol']['sha256']:
+  raise ValueError('TR17 fixed-science protocol changed')
+ registry=read_json(root/'research/autonomy/TR17-approved-configurations.json')
+ digest=hashlib.sha256(json.dumps(config,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+ if registry.get('authority')!=AUTH or digest not in registry['configs']:raise ValueError('TR17 config not registered')
+ if config.get('maximum_attempts')!=1:raise ValueError('TR17 one immutable attempt per raw required')
+ workers=config.get('workers');maximum=8 if config['job_kind']=='evaluation' else 1
+ if type(workers) is not int or not 1<=workers<=maximum:raise ValueError('TR17 worker limit differs')
+ if config.get('engineering_only') is False:
+  if config['job_kind']=='remote_train_ppo':
+   arm=config.get('TR17_arm')
+   if arm not in ('A','B') or config.get('target_decisions')!=TARGET:raise ValueError('TR17 arm/fixed endpoint differs')
+   if not phase.get('scientific_training_admitted') or not phase.get('both_arm_acceptance_complete'):
+    raise ValueError('Both real arm acceptances must pass before any science')
+   if phase['arms'][arm].get('training_finished'):raise ValueError('Fixed arm endpoint reached; training closed')
+  elif config['job_kind']=='evaluation':
+   if not all(phase['arms'][arm].get('training_finished') for arm in ('A','B')):
+    raise ValueError('Both endpoints must be sealed before strength evaluation')
+  else:raise ValueError('TR17 does not authorize local scientific PPO or another scientific role')
+ return phase
+
+def role(config,research):
+ if not research:return 'engineering_run_ids'
+ return 'evaluation_run_ids' if config['job_kind']=='evaluation' else config['TR17_arm']+'_training_run_ids'
+
+def validate_stage(root,config,policy,state,research,final,*,new=True,run_id=None):
+ phase=validate(root,config,state)
+ if phase is None:return False
+ if final:raise ValueError('TR17 final pool/submission not authorized')
+ if research!=(config.get('engineering_only') is False):raise ValueError('TR17 role classification differs')
+ if not research:
+  if config['job_kind']=='compact_audit':
+   if config.get('audit_variant') not in ENGINEERING_AUDITS:raise ValueError('Unknown TR17 CPU engineering case')
+  elif config['job_kind']=='remote_train_ppo':
+   if config.get('check_variant')!='tr17_native' or not config.get('TR17_engineering_case'):
+    raise ValueError('GPU engineering must be a registered disposable native case')
+  else:raise ValueError('TR17 engineering role not admitted')
+ field=role(config,research)
+ if new and len(phase[field])>=phase['raw_limits'][field]:raise ValueError('TR17 raw allowance exhausted; forward amendment required')
+ if not new and run_id not in phase[field]:raise ValueError('Unknown TR17 existing raw')
+ if research and new and state['budget_used']['executed_research_experiments']>=policy['budget']['executed_research_experiments_max']-6:
+  raise ValueError('Original final6raw reserve protected')
+ return True
+
+def register(root,config,policy,state,research,final,run_id):
+ if not validate_stage(root,config,policy,state,research,final):return False
+ phase=state['forward_phases']['TR17'];field=role(config,research);phase[field].append(run_id)
+ if research:
+  if config['job_kind']=='remote_train_ppo':phase['training_run_ids'].append(run_id)
+  state['research_stage']['regular_raw_runs']+=1;phase['status']='active'
+ return True
+
+def limits(root,config,kind,policy=None,state=None):
+ phase=validate(root,config,state)
+ if phase is None:return None
+ state=state or read_json(Path(root)/'research/autonomy/state.json');used=state['budget_used'];base=phase['baseline_budget_used']
+ gpu=used['gpu_job_wall_hours']-base['gpu_job_wall_hours'];cpu=used['cpu_job_wall_hours']-base['cpu_job_wall_hours']
+ if min(gpu,cpu)<-1e-9:raise ValueError('TR17 old charges regressed')
+ remaining=min((phase['GPU_hours_max']-gpu if kind=='gpu' else phase['CPU_hours_max']-cpu)*3600,
+  (phase['combined_hours_max']-gpu-cpu)*3600)
+ maximum=3600 if config.get('engineering_only') and kind=='gpu' else 1800 if config.get('engineering_only') else 28800 if kind=='gpu' else 21600
+ cap=config.get('training_wall_seconds',maximum)
+ if type(cap) not in (int,float) or not math.isfinite(cap) or not 0<cap<=maximum:
+  raise ValueError('New ticket execution limit needs a forward bounded policy amendment')
+ return {'job_seconds_max':cap,'hypothesis_seconds_max':phase['combined_hours_max']*3600,
+  'phase_remaining_seconds':max(0,remaining-300 if kind=='cpu' else remaining)}
+
+def validate_shared(root,config,state):
+ phase=validate(root,config,state)
+ if phase is None:return False
+ from .tr17_runtime import validate_shared as runtime_validate
+ runtime_validate(root,config,state)
+ return True
+
+def validate_remote(scope,mode,identity):
+ if mode!='derived_scientific' or identity!='TR17' or scope.get('authorization')!=AUTH:
+  raise ValueError('TR17 runtime authority/mode differs')
+ if scope.get('arm') not in ('A','B') or scope.get('absolute_unique_target')!=TARGET:
+  raise ValueError('TR17 runtime arm or fixed science target differs')
+ if scope.get('CPU_quota_cores')!=4 or scope.get('memory_max_bytes')!=48*2**30:
+  raise ValueError('TR17 original per-GPU hardware share changed')
+ if scope.get('maximum_reliable_commit_gap_seconds')!=800 or scope.get('commit_reserve_seconds')!=60:
+  raise ValueError('TR17 reliable checkpoint protection changed')
+ limit=scope.get('execution_limit_seconds')
+ if type(limit) not in (int,float) or not math.isfinite(limit) or not 0<limit<=28800:
+  raise ValueError('TR17 finite original execution window required')
+ return limit
