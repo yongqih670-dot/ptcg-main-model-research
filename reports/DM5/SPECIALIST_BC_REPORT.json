@@ -1,0 +1,209 @@
+{
+  "27d93fec501f": {
+    "GPU_peak_bytes": 1622752768,
+    "GPU_seconds": 607.497481,
+    "NLL": [
+      0.9831833945415391,
+      0.8062605999665059,
+      0.7693438038316389
+    ],
+    "all_models": [
+      {
+        "bytes": 27014339,
+        "kind": "BC_endpoint",
+        "pass": 1,
+        "sha256": "d6b6824d7c007427e1c53a9cff3657e86647b47194ed6cdadca2e1f71ab46a32"
+      },
+      {
+        "bytes": 27014339,
+        "kind": "BC_endpoint",
+        "pass": 2,
+        "sha256": "a48fd81ea68473193d59fb7436ffa6ed50c78bf73d3b42d7e5f245f1d20b10d2"
+      }
+    ],
+    "corpus": {
+      "train": {
+        "actor_games": 1096,
+        "bytes": 64668281,
+        "nonforced": 89454
+      },
+      "validation": {
+        "actor_games": 132,
+        "bytes": 7821669,
+        "nonforced": 10882
+      }
+    },
+    "gradient_max": 6.228269577026367,
+    "gradient_mean": 2.886510268449783,
+    "improved": true,
+    "independent_value_unchanged": "4d0a01303235a44748b229b6203dcce2358beba90ffe7a0f14362fed34d7bc9e",
+    "model_sha256": "a48fd81ea68473193d59fb7436ffa6ed50c78bf73d3b42d7e5f245f1d20b10d2",
+    "name": "DM5_BC_CLEFAIRY_TERABOX",
+    "passes": [
+      {
+        "complete_actor_games": 1096,
+        "complete_training_BO3": 469,
+        "nonforced_exposures": 89454,
+        "positive_optimizer_steps": 300
+      },
+      {
+        "complete_actor_games": 1096,
+        "complete_training_BO3": 469,
+        "nonforced_exposures": 89454,
+        "positive_optimizer_steps": 300
+      }
+    ],
+    "passes_proof": {
+      "sha256": "a77b5d90ae187e2221632a8a2ee366011307f31216c917cb826ac8908d38c351"
+    },
+    "selected_pass": 2,
+    "semantic": "fa6837a65714091f8b2dcdfaea19aeb66a4cde74b9cdb55332fd1475e4c20071",
+    "spec": {
+      "sha256": "7d1c1b4ae463a399f659f610bd769fade9aef364b7feaa024a9f61b8579ffe5b"
+    },
+    "steps": 600,
+    "train_validation_BO3": {
+      "train": 469,
+      "validation": 55
+    },
+    "whole_job_nonforced_train_exposures_s": 294.49998657689906
+  },
+  "6237e143a5c3": {
+    "GPU_peak_bytes": 2215106560,
+    "GPU_seconds": 6076.283653,
+    "NLL": [
+      0.8532192377688873,
+      0.6573499670184665,
+      0.6308125241599127
+    ],
+    "all_models": [
+      {
+        "bytes": 27014339,
+        "kind": "BC_endpoint",
+        "pass": 1,
+        "sha256": "b0c87289ce81333fffff69965b74fe629bb6d5ad929fe0ef39d83e0a4f0949ce"
+      },
+      {
+        "bytes": 27014339,
+        "kind": "BC_endpoint",
+        "pass": 2,
+        "sha256": "84467bde8be191920ac7bf949095db59f7d0620fca14e8e7a17813e3e4540a65"
+      }
+    ],
+    "corpus": {
+      "train": {
+        "actor_games": 3198,
+        "bytes": 230478420,
+        "nonforced": 314710
+      },
+      "validation": {
+        "actor_games": 378,
+        "bytes": 27808855,
+        "nonforced": 37855
+      }
+    },
+    "gradient_max": 11.837862014770508,
+    "gradient_mean": 3.376043249750487,
+    "improved": true,
+    "independent_value_unchanged": "4d0a01303235a44748b229b6203dcce2358beba90ffe7a0f14362fed34d7bc9e",
+    "model_sha256": "84467bde8be191920ac7bf949095db59f7d0620fca14e8e7a17813e3e4540a65",
+    "name": "DM5_BC_BLAZIKEN_DRAGAPULT",
+    "passes": [
+      {
+        "complete_actor_games": 3198,
+        "complete_training_BO3": 1308,
+        "nonforced_exposures": 314710,
+        "positive_optimizer_steps": 1020
+      },
+      {
+        "complete_actor_games": 3198,
+        "complete_training_BO3": 1308,
+        "nonforced_exposures": 314710,
+        "positive_optimizer_steps": 1025
+      }
+    ],
+    "passes_proof": {
+      "sha256": "87e84b40c449f4d2c641b072360756e5ccb933ef60005d277e81d6a4692620fd"
+    },
+    "selected_pass": 2,
+    "semantic": "a97393034f2b14e87804269d80e9d88d843893e7b767ba07c78ffbb8dcbdc013",
+    "spec": {
+      "sha256": "96ff5770dc9c2b451312b4a6d522008eff6f6153a16ecc00f2035d2711474c45"
+    },
+    "steps": 2045,
+    "train_validation_BO3": {
+      "train": 1308,
+      "validation": 155
+    },
+    "whole_job_nonforced_train_exposures_s": 103.5863425647091
+  },
+  "deffb774eab7": {
+    "GPU_peak_bytes": 1901962240,
+    "GPU_seconds": 3064.295944,
+    "NLL": [
+      0.938940668757619,
+      0.8350421269278987,
+      0.819560044024841
+    ],
+    "all_models": [
+      {
+        "bytes": 27014339,
+        "kind": "BC_endpoint",
+        "pass": 1,
+        "sha256": "8ae1c65ae24eab48bd4f344cebffdd4fe4a042ab808df321e8cfae8c096c2ffd"
+      },
+      {
+        "bytes": 27014339,
+        "kind": "BC_endpoint",
+        "pass": 2,
+        "sha256": "a95013cc6691117d3fe2ba7eb2b28227ef7a5b189d102ab76c132cf8c77398d1"
+      }
+    ],
+    "corpus": {
+      "train": {
+        "actor_games": 1897,
+        "bytes": 99883830,
+        "nonforced": 135867
+      },
+      "validation": {
+        "actor_games": 263,
+        "bytes": 14146905,
+        "nonforced": 19230
+      }
+    },
+    "gradient_max": 7.31196403503418,
+    "gradient_mean": 2.9915128030993254,
+    "improved": true,
+    "independent_value_unchanged": "4d0a01303235a44748b229b6203dcce2358beba90ffe7a0f14362fed34d7bc9e",
+    "model_sha256": "a95013cc6691117d3fe2ba7eb2b28227ef7a5b189d102ab76c132cf8c77398d1",
+    "name": "DM5_BC_LOPUNNY_FROSLASS",
+    "passes": [
+      {
+        "complete_actor_games": 1897,
+        "complete_training_BO3": 788,
+        "nonforced_exposures": 135867,
+        "positive_optimizer_steps": 463
+      },
+      {
+        "complete_actor_games": 1897,
+        "complete_training_BO3": 788,
+        "nonforced_exposures": 135867,
+        "positive_optimizer_steps": 463
+      }
+    ],
+    "passes_proof": {
+      "sha256": "2d52eb5d8376e1ef169dbd996ac299032538ebb13c20f87c409b598b49995a20"
+    },
+    "selected_pass": 2,
+    "semantic": "4cf8984e4d67a5f9994eb3f6fbe1f318622f47511f82e2453acb720628a1a97b",
+    "spec": {
+      "sha256": "5b72cd8c2098b9e817fc8c246e90a1fb34ec2b6669e95617d143a7b97eaf7775"
+    },
+    "steps": 926,
+    "train_validation_BO3": {
+      "train": 788,
+      "validation": 109
+    },
+    "whole_job_nonforced_train_exposures_s": 88.6774661997203
+  }
+}

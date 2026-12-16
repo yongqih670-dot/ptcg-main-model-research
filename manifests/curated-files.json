@@ -11,8 +11,8 @@
   },
   {
     "path": "README.md",
-    "bytes": 5654,
-    "sha256": "a942ab9997d37b4059f6ed1c3dbc4e2947a85e6bf159f3427e28816c3c7aaf1d"
+    "bytes": 6087,
+    "sha256": "50765650e736153f0ac2c7aec16f747f800c79bdf9f867dc69d1c66888146ed8"
   },
   {
     "path": "agents/candidates/h007-prime-catcher/LICENSE",
@@ -6656,8 +6656,8 @@
   },
   {
     "path": "source/README.md",
-    "bytes": 3773,
-    "sha256": "1bf082b0d46c231b92f481a95f221cc2d05f676c71b8a106d92f0ec066e81af1"
+    "bytes": 3806,
+    "sha256": "78d84f2bb15e88a23884157e23541f93830a9544e54f72519fbead772ffe154d"
   },
   {
     "path": "manifests/code-20261213.json",
@@ -33743,5 +33743,150 @@
     "path": "source/tests/test_wheelhouse_prepare.py",
     "bytes": 2130,
     "sha256": "9c93a969802c5c55abcbb43c9d70d5bb99425560527fc1b721afcf7e044fb4e1"
+  },
+  {
+    "path": "reports/DM1/STAGE_REPORT.md",
+    "bytes": 7935,
+    "sha256": "8e63bd554c2eaf01d053b88ff94639c344d9e83cd06e00c31b12b058c3739499"
+  },
+  {
+    "path": "reports/DM1/TOP100_META_SUMMARY_ZH.md",
+    "bytes": 9047,
+    "sha256": "a51555177b4ee1206c8b13fefd1aefb32cfec75fe86f13fc09a8f842b638696a"
+  },
+  {
+    "path": "reports/DM2/INTERIM_REPORT.md",
+    "bytes": 4403,
+    "sha256": "a7076fc2cafeef3fd1c2dd270095fbced88904bc37c56b782b26333d8f934c84"
+  },
+  {
+    "path": "reports/DM2/STAGE_REPORT.md",
+    "bytes": 7567,
+    "sha256": "f991799e9f3fdd7f51a2e3c802cf262df27a38b81ca6def2144496ce2895a2c1"
+  },
+  {
+    "path": "reports/DM3/STAGE_REPORT.md",
+    "bytes": 11401,
+    "sha256": "6a152f43287e40d0bfefca382c53b0738df0d469c5d00edff1cd24cdae160ccd"
+  },
+  {
+    "path": "reports/DM4/PPO_HEALTH.png",
+    "bytes": 159775,
+    "sha256": "c0d1d0269dc132677173c01c214eeaa62bc36c3708ab95e03be285292af50196"
+  },
+  {
+    "path": "reports/DM4/PPO_TRAIN_OPPONENT_WIN_RATES.png",
+    "bytes": 205779,
+    "sha256": "b62f8a4c1704752fc83b6266039b6f84a717923670e210a4f17703066dd03bae"
+  },
+  {
+    "path": "reports/DM4/STAGE_REPORT.md",
+    "bytes": 20263,
+    "sha256": "c66985f90e483d51aee572530ef6f3af31c6460193e854bf73eb9f782af6999e"
+  },
+  {
+    "path": "reports/DM5/PPO_HEALTH_A.png",
+    "bytes": 417350,
+    "sha256": "3c45252571ed7a91b920f033f7020c538cb46a8c80e8e574b3f8baac99131d34"
+  },
+  {
+    "path": "reports/DM5/PPO_HEALTH_B.png",
+    "bytes": 435438,
+    "sha256": "4c2467972344a4502b615652f437ac17858dc69b0d0ca9c2c81aff7796920fd4"
+  },
+  {
+    "path": "reports/DM5/PPO_TRAINING_COMPARISON.png",
+    "bytes": 386029,
+    "sha256": "81cc113c65a934f992c7f01f28e80c4eade4a73f01a1743cdb8e9c1ad996a84a"
+  },
+  {
+    "path": "reports/DM5/PPO_TRAIN_OPPONENT_WIN_RATES_A.png",
+    "bytes": 115269,
+    "sha256": "e42f21fb6bb5eff27fd9107b59654e0d07878ff83ec5dc423f63319c4ea3fc05"
+  },
+  {
+    "path": "reports/DM5/PPO_TRAIN_OPPONENT_WIN_RATES_B.png",
+    "bytes": 122494,
+    "sha256": "518d1c37fcc6aa1ddd1bcb4525cde1e90c4ca1f50a781cdf5e6a990aec4018f0"
+  },
+  {
+    "path": "reports/DM5/SPECIALIST_BC_REPORT.json",
+    "bytes": 6005,
+    "sha256": "5793e72a1d68fd901c22687ccc1ce60ac29ec1c72227a569ae5627a0bf706010"
+  },
+  {
+    "path": "reports/DM5/STAGE_REPORT.md",
+    "bytes": 36425,
+    "sha256": "cc18af16270c1945f2e6109964f041c500b50df4437a48103fc34a24d893e7f8"
+  },
+  {
+    "path": "reports/DM6/DETERMINISTIC_TACTICAL_AUDIT.md",
+    "bytes": 4569,
+    "sha256": "706af87405648e9b800b5f7bb38dd3af00b7ec14bb14d80afe1eac28b744d7ae"
+  },
+  {
+    "path": "reports/DM6/DM4_LOSS_AUDIT.md",
+    "bytes": 18549,
+    "sha256": "001a53a994f357e5eabbf48eea30b63c9702918ea7f32756bcd0d03fb83d44db"
+  },
+  {
+    "path": "reports/DM6/PPO_HEALTH_F.png",
+    "bytes": 399788,
+    "sha256": "f5052f9d10ede756861dfd6570c3b0aeb327907ae016e67d67f04a92df7c8df9"
+  },
+  {
+    "path": "reports/DM6/PPO_HEALTH_L.png",
+    "bytes": 356138,
+    "sha256": "c08eed584ffb2222be660e2f9af9304999632b4e0c579ce2d7cb647566b5f0c4"
+  },
+  {
+    "path": "reports/DM6/PPO_TRAINING_COMPARISON.png",
+    "bytes": 345292,
+    "sha256": "814ca691e342cc95da7e9330b4d03ab1f4524aee089c5dae7b1ebea4f365c3af"
+  },
+  {
+    "path": "reports/DM6/PPO_TRAIN_OPPONENT_WIN_RATES_F.png",
+    "bytes": 122149,
+    "sha256": "bb60802101489708760ac707ffbb3fd7a98363ebb404797c2161fd27038f34f2"
+  },
+  {
+    "path": "reports/DM6/PPO_TRAIN_OPPONENT_WIN_RATES_L.png",
+    "bytes": 124025,
+    "sha256": "161a2113c09b6dcfa56b916c69cb66fea9f92e36c9c5702da84a54cf10f9ecb8"
+  },
+  {
+    "path": "reports/DM6/STAGE_REPORT.md",
+    "bytes": 33085,
+    "sha256": "81682e1dd9e0ab7eecd6831edede5b8cad9f35a081e6813c22e701a648ebbaed"
+  },
+  {
+    "path": "reports/DM7/CRITIC_CALIBRATION.png",
+    "bytes": 476483,
+    "sha256": "cd5f035c69a46469d8d2cc4b06be641dec7dc4b7d669c07629f8857d9b4f88cb"
+  },
+  {
+    "path": "reports/DM7/PHASE0_FP_WORKTREE_AUDIT.md",
+    "bytes": 6206,
+    "sha256": "5c6f95d3c4837a590584f63608c4a730bc487b2e396cd85354514b1970efa985"
+  },
+  {
+    "path": "reports/DM7/STAGE_REPORT.md",
+    "bytes": 26581,
+    "sha256": "8a946b3845e7ed65ca7c4dccd72d524ff58f496d590c9627936d9d6c9fb1aaa4"
+  },
+  {
+    "path": "reports/DM7/TRAINING_HEALTH.png",
+    "bytes": 439435,
+    "sha256": "9152a5bf6ea9abdd933d25cbe0edbf9a0b91c49c6904810def7e8973ec438174"
+  },
+  {
+    "path": "reports/DM7/VALUE_WARMSTART_REPORT.json",
+    "bytes": 32463,
+    "sha256": "1516d26074345b39c6af26f1fabb49c2ba51d85104ac936be8c28ef271c9b187"
+  },
+  {
+    "path": "reports/README.md",
+    "bytes": 4484,
+    "sha256": "e8495b738ad132db598aba29d702486819beed953e7443579eede112e4d9f37a"
   }
 ]
