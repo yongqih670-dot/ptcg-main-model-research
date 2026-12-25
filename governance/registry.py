@@ -10,7 +10,7 @@ DIRECTORY = ROOT / "experiments"
 SHA = re.compile("[0-9a-f]{64}")
 KEY = re.compile("[A-Za-z0-9_-]+")
 FIELDS = set("""id status code_sha256 config_sha256 environment parents models dataset opponents
-                seeds unit n decision result evidence evidence_sha256 receipt_sha256""".split())
+                seeds unit n decision result evidence evidence_sha256 receipt_sha256 evidence_commit runtime_commit""".split())
 DECISIONS = {"not_promoted", "deck_selected", "candidate", "retained", "stopped",
              "opponent_only", "keep_baseline"}
 
@@ -51,6 +51,8 @@ def validate(row):
                 require(isinstance(value, str) and SHA.fullmatch(value), label)
     for field in ["config_sha256", "receipt_sha256"]:
         require(row[field] is None or SHA.fullmatch(row[field]), field)
+    for field in ["evidence_commit", "runtime_commit"]:
+        require(row[field] is None or re.fullmatch("[0-9a-f]{40}", row[field]), field)
     path = row["evidence"]
     require(path in {f"reports/{key}/STAGE_REPORT.md", f"experiments/{key}.json",
                      f"research/autonomy/{key}-result.json"}, key + " evidence path")
@@ -67,6 +69,11 @@ def check(rows):
     by_id = {r["id"]: r for r in rows}
     require(len(by_id) == len(rows), "duplicate stage")
     summaries = {r["id"]: validate(r) for r in rows}
+    # Keep previously reviewed metadata stable, including private-receipt fingerprints.
+    # Append new records after the historical rows. Revisions require explicit review.
+    frozen = json.dumps(rows[:12], sort_keys=True, separators=(",", ":")).encode()
+    require(digest(frozen) == "125e01b0d02911151e1712ed1c8a47e01971b04e45151eccf88e9129e9b9129f",
+            "initial closed records changed")
     tr = by_id["TR16"]
     require(tr["models"]["v107"] == load(ROOT / "research/autonomy/TR16_REGISTERED_ENDPOINT.json")
             ["model_sha256"], "TR16 endpoint")

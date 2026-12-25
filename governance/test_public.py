@@ -62,6 +62,12 @@ class GovernanceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sync.scan(marker)
 
+    def test_well_formed_but_wrong_fingerprint(self):
+        rows = registry.load(registry.DIRECTORY / "registry.json")
+        rows[-1]["receipt_sha256"] = "a" * 64
+        with self.assertRaisesRegex(ValueError, "initial closed records"):
+            registry.check(rows)
+
     def test_registry_rejects_drift(self):
         rows = registry.load(registry.DIRECTORY / "registry.json")
         for key, value in (("status", "active"), ("n", -1), ("evidence_sha256", "0"*64),
