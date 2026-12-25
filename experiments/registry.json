@@ -1,0 +1,324 @@
+[
+  {
+    "id": "TR16",
+    "status": "closed",
+    "code_sha256": {},
+    "config_sha256": "47854748dcdb9420a560272e29a1008d5a1a7f416f2290dd001d67ba2116a71d",
+    "environment": "CPU evaluation",
+    "parents": {
+      "TR15": "959b220daf6777f45ad5d6aa14c35d3274bf3958ed502c7551679453e5f4aaea"
+    },
+    "models": {
+      "v107": "0ada280a371f7e59d948890016adf9f1e6bf05ebbc4e3bffc03f733947586707"
+    },
+    "dataset": "Published primary outcomes TR15 + TR16",
+    "opponents": "Fixed PPO",
+    "seeds": {
+      "bootstrap": 2026103001,
+      "training": 230101
+    },
+    "unit": "primary_BO3",
+    "n": 3200,
+    "decision": "not_promoted",
+    "result": "997 vs 970 wins, 1600 each. Inconclusive.",
+    "evidence": "research/autonomy/TR16-result.json",
+    "evidence_sha256": "9d578a8d1948bc90cefcaac71f0a27df16a2d28e68fbaaea2e063da47dc61151",
+    "receipt_sha256": null
+  },
+  {
+    "id": "DM1",
+    "status": "closed",
+    "code_sha256": {},
+    "config_sha256": null,
+    "environment": "Windows CPU",
+    "parents": {
+      "PB2-D": "3b83bc378406a7bcb62be19e04c28e8a5a48905a7a20d8e1109ac637f41bb0e3"
+    },
+    "models": {
+      "D1": "3b83bc378406a7bcb62be19e04c28e8a5a48905a7a20d8e1109ac637f41bb0e3"
+    },
+    "dataset": "Deck comparison",
+    "opponents": "D0 and six opponents",
+    "seeds": {},
+    "unit": "formal_BO3",
+    "n": 1800,
+    "decision": "deck_selected",
+    "result": "D1 vs D0 118/200. Frozen weights.",
+    "evidence": "reports/DM1/STAGE_REPORT.md",
+    "evidence_sha256": "8e63bd554c2eaf01d053b88ff94639c344d9e83cd06e00c31b12b058c3739499",
+    "receipt_sha256": null
+  },
+  {
+    "id": "DM2",
+    "status": "closed",
+    "code_sha256": {
+      "native_runtime_record": "8b640ac7269c7746ef1c59af350006ee2cb00804af0f06317e5a492352405d17"
+    },
+    "config_sha256": "976aa03528617f8f73260dc492d8ea48aed1a036494aee55bc82adeec464c08d",
+    "environment": "CUDA",
+    "parents": {
+      "PB2-D": "3b83bc378406a7bcb62be19e04c28e8a5a48905a7a20d8e1109ac637f41bb0e3"
+    },
+    "models": {
+      "D1": "ac8b2d6b5d238cc5f53c757d217d505e42fdba98160142889efd6d326c3feda2"
+    },
+    "dataset": "D1 PPO",
+    "opponents": "Top 10",
+    "seeds": {
+      "inherited_training": 2026111102
+    },
+    "unit": "formal_BO3",
+    "n": 4880,
+    "decision": "candidate",
+    "result": "D1 ENERGY vs D0 ENERGY 229/400.",
+    "evidence": "reports/DM2/STAGE_REPORT.md",
+    "evidence_sha256": "f991799e9f3fdd7f51a2e3c802cf262df27a38b81ca6def2144496ce2895a2c1",
+    "receipt_sha256": null
+  },
+  {
+    "id": "DM3",
+    "status": "closed",
+    "code_sha256": {
+      "source_allowlist_resumable": "c74c33dd41c4fcf91e6d38406bb2b99d3ae26e7211b7c3fc81298edd0d99df2f"
+    },
+    "config_sha256": "c053589d1b6d145c2c1d196435dd1a47eed462c03082d10cf2b401fff25ba390",
+    "environment": "GPU",
+    "parents": {
+      "DM2": "ac8b2d6b5d238cc5f53c757d217d505e42fdba98160142889efd6d326c3feda2"
+    },
+    "models": {
+      "D1": "f93a56de7d558841bb2d744b266f72a62c0923c207aa854f622c21ec22dd2508"
+    },
+    "dataset": "Top 100 replays and league PPO",
+    "opponents": "DM2 and league",
+    "seeds": {
+      "inherited_training": 2026111102
+    },
+    "unit": "formal_BO3",
+    "n": 3760,
+    "decision": "candidate",
+    "result": "D1 vs DM2 200/400.",
+    "evidence": "reports/DM3/STAGE_REPORT.md",
+    "evidence_sha256": "6a152f43287e40d0bfefca382c53b0738df0d469c5d00edff1cd24cdae160ccd",
+    "receipt_sha256": null
+  },
+  {
+    "id": "DM4",
+    "status": "closed",
+    "code_sha256": {},
+    "config_sha256": "c3a77eea0c7206e6be1a9f24f16c338a14f242a830bd4fbdf38210737ef89eb7",
+    "environment": "CUDA",
+    "parents": {
+      "DM3": "f93a56de7d558841bb2d744b266f72a62c0923c207aa854f622c21ec22dd2508"
+    },
+    "models": {
+      "D1": "4e50196af2a6660465625b8a2e4f7d3c7f80cf587c6d155250602e25d98cadcb"
+    },
+    "dataset": "Top 100 BC + PPO",
+    "opponents": "DM2 and DM3",
+    "seeds": {},
+    "unit": "formal_BO3",
+    "n": 4160,
+    "decision": "retained",
+    "result": "217/400 vs DM3. CI includes 50%.",
+    "evidence": "reports/DM4/STAGE_REPORT.md",
+    "evidence_sha256": "c66985f90e483d51aee572530ef6f3af31c6460193e854bf73eb9f782af6999e",
+    "receipt_sha256": null
+  },
+  {
+    "id": "DM5",
+    "status": "closed",
+    "code_sha256": {},
+    "config_sha256": "d35bcf5a6b4c1d179c3f4970298207969a0257fe1ba6d864871e681641be3048",
+    "environment": "GPU",
+    "parents": {
+      "DM4": "4e50196af2a6660465625b8a2e4f7d3c7f80cf587c6d155250602e25d98cadcb"
+    },
+    "models": {
+      "A": "86e1b695da916eba05eb991351867ca98731c3903a16ba26812c1cc911f1221a",
+      "B": "1768c8d477963c4309a53ad5a298bf4418382710d8fac6b9d2322035a3c63c25"
+    },
+    "dataset": "D1 controlled PPO",
+    "opponents": "Original and specialist leagues",
+    "seeds": {
+      "BC": 2026121205,
+      "statistics": 2026121255
+    },
+    "unit": "formal_BO3",
+    "n": 10800,
+    "decision": "not_promoted",
+    "result": "B minus A on C: -1.33 pp.",
+    "evidence": "reports/DM5/STAGE_REPORT.md",
+    "evidence_sha256": "cc18af16270c1945f2e6109964f041c500b50df4437a48103fc34a24d893e7f8",
+    "receipt_sha256": null
+  },
+  {
+    "id": "DM6",
+    "status": "closed",
+    "code_sha256": {},
+    "config_sha256": "a60283b2854f096469db93ffb8c82b9aa92992075eb98553b8e4a5794dfb74b5",
+    "environment": "CPU + CUDA FP32",
+    "parents": {
+      "L0": "a95013cc6691117d3fe2ba7eb2b28227ef7a5b189d102ab76c132cf8c77398d1",
+      "F0": "84467bde8be191920ac7bf949095db59f7d0620fca14e8e7a17813e3e4540a65"
+    },
+    "models": {
+      "L": "f78fde4f0823fabda6c1f94628c6a16b4bb2ba9f445d09d3d96a78e21408bbd4",
+      "F": "5ff7f68d8b1b25983eefc5683fe1e909ae7485ac93216ea8d85dd73aa9861039"
+    },
+    "dataset": "Dual deck PPO",
+    "opponents": "DM4 and panels",
+    "seeds": {
+      "L": 2026121361,
+      "F": 2026121362
+    },
+    "unit": "formal_BO3",
+    "n": 14200,
+    "decision": "not_promoted",
+    "result": "L1 and F1 vs DM4 40.30% and 34.50%.",
+    "evidence": "reports/DM6/STAGE_REPORT.md",
+    "evidence_sha256": "81682e1dd9e0ab7eecd6831edede5b8cad9f35a081e6813c22e701a648ebbaed",
+    "receipt_sha256": null
+  },
+  {
+    "id": "DM7",
+    "status": "closed",
+    "code_sha256": {
+      "collector": "02a404516996989a554157b770b28d701c85cd661ec89607659dbc76234741c4"
+    },
+    "config_sha256": "023e2dae2f0f79492500235f379accdd8820cc1e2915fa41572fe9dd496837af",
+    "environment": "CPU + CUDA FP32",
+    "parents": {
+      "L0": "a95013cc6691117d3fe2ba7eb2b28227ef7a5b189d102ab76c132cf8c77398d1"
+    },
+    "models": {
+      "A": "a70473e8852fdc3050a2704d13565a2f63ed2c0f0e264d3a7de061dbd238c96b",
+      "B": "52070f692f2fd3c297011d3ec311393e5b8df885220b452605e5408930cce852",
+      "C": "81ebb9fd7f0d0f04b672f4d64d6b5cc8986963672fca43157df780a1dcff70b7"
+    },
+    "dataset": "Three PPO arms, C with value warmup",
+    "opponents": "DM4 and panels",
+    "seeds": {
+      "base": 2026121477,
+      "value_warm": 2026121478,
+      "statistics": 2026121471
+    },
+    "unit": "formal_BO3",
+    "n": 15480,
+    "decision": "not_promoted",
+    "result": "A/B/C vs DM4 39.17%, 41.83%, 44.17%.",
+    "evidence": "reports/DM7/STAGE_REPORT.md",
+    "evidence_sha256": "8a946b3845e7ed65ca7c4dccd72d524ff58f496d590c9627936d9d6c9fb1aaa4",
+    "receipt_sha256": null
+  },
+  {
+    "id": "DM8",
+    "status": "closed",
+    "code_sha256": {
+      "PPO_port_manifest": "829a4cb12add62e05c17e882e99cc9618e978b69403d4f82e2f104cee8a8706a"
+    },
+    "config_sha256": "00ece12b0c619264b931ef5c92a87c66b3da79529c75049e8735b84b4ad939c2",
+    "environment": "GPU",
+    "parents": {
+      "D1A": "c77453d43c791e760866e356bdf87b88711047a6a836ff03fb5220147cbc8de5",
+      "F1D": "84467bde8be191920ac7bf949095db59f7d0620fca14e8e7a17813e3e4540a65"
+    },
+    "models": {
+      "D1A": "e4697158a7c71eafd77e801c473c8c28c941cf27d76b21a393d499c1adf4ed62",
+      "F1D": "3899259b4f47a58b52dc63426b558d7acbf679ee5b0cc962cf5b289aa82c03a7"
+    },
+    "dataset": "24 endpoints, six baselines and confirmation",
+    "opponents": "DM4, panels A to F and confirmation opponents",
+    "seeds": {
+      "D1A": 831702,
+      "F1D": 831702
+    },
+    "unit": "evaluation_BO3",
+    "n": 129200,
+    "decision": "not_promoted",
+    "result": "D1A and F1D vs DM4 205/400 and 158/400.",
+    "evidence": "experiments/DM8.json",
+    "evidence_sha256": "0640df2631eb330e24cfdac6e14a890f4c356502ef7bc20e0a558e42f921ca20",
+    "receipt_sha256": "2066945de77b9f7b377072bdabe2350bb2c932ff777fd73cd56f7a496efc9677"
+  },
+  {
+    "id": "DM9",
+    "status": "closed",
+    "code_sha256": {
+      "Flow_manifest": "2e9ef68cc3175ab5ac9248886acaf644140d01e1bfdd05f0a1259a5c5b9fc81d"
+    },
+    "config_sha256": "7b979b556d8e9d08f4e6a391280d56e44947ed1cfb16702c8992b8b201ad3c1a",
+    "environment": "CUDA BC",
+    "parents": {
+      "shared": "c1f4ec651638a03f8227d58f2fef8aaa02f2736bd7fad7a591cf73ceb1f27488"
+    },
+    "models": {
+      "specialist": "e9422e1caad7dfef03175566307e971a349352fb16ea8909828dd69cdeb92b4f"
+    },
+    "dataset": "138 training and 182 validation series",
+    "opponents": "Specialist calibration",
+    "seeds": {
+      "BC": 9122201
+    },
+    "unit": "calibration_BO3",
+    "n": 800,
+    "decision": "stopped",
+    "result": "Failed behavior, tempo and score gates. No PPO.",
+    "evidence": "experiments/DM9.json",
+    "evidence_sha256": "992c7b9892adc643ede37b6eef6c5403ebf1968628f4115b29ad208267e12be1",
+    "receipt_sha256": "d0ba1b93052253f0ae862720c1cfff50e8f994d95c97777201a31583db60651d"
+  },
+  {
+    "id": "OP1",
+    "status": "closed",
+    "code_sha256": {
+      "BC_worker": "6ebbd8ff0a94b51ece7cc2fb90707d340230dfc25f2f4e4953f32465a1c6af34"
+    },
+    "config_sha256": "1507ced16f2841fceb4482733bb434a104499cc927684e1780e53d80fbecf6b0",
+    "environment": null,
+    "parents": {
+      "Metal5": "a0a8c837ea8bfe1c24f6912e0b969f3fedee0523714ec9829281ac86d983e9f5"
+    },
+    "models": {
+      "focus": "aff806e2232bb8e9677ec8249dd594700dbeef17c56d22d2e792a6cc942732b5",
+      "ordinary": "f2ff8107aa973ee9e851090ee871bfdeb4d86aa8b90020c0ebf8a1957a733b92"
+    },
+    "dataset": "Teacher BC, common training split",
+    "opponents": "DM4 calibration and V6 transfer",
+    "seeds": {
+      "BC": 122456
+    },
+    "unit": "calibration_BO3",
+    "n": 1200,
+    "decision": "opponent_only",
+    "result": "V6 won 87/100 vs each of focus and old. No superiority established.",
+    "evidence": "experiments/OP1.json",
+    "evidence_sha256": "a505dffdf9bb7bbc981ba17ab574674f19e974f0075115cb312b646d656cfcc5",
+    "receipt_sha256": "5ddaf8dba4418c84b3ef5b8d57b77e1fc654ff69a5779c25a916b8593ac85bc1"
+  },
+  {
+    "id": "KD1",
+    "status": "closed",
+    "code_sha256": {},
+    "config_sha256": "93c30b527f86a51f0f63f14e782f658306c9fbbfa817d2a68c41c2018f92bcc4",
+    "environment": null,
+    "parents": {
+      "DM4": "4e50196af2a6660465625b8a2e4f7d3c7f80cf587c6d155250602e25d98cadcb"
+    },
+    "models": {
+      "unchanged": "4e50196af2a6660465625b8a2e4f7d3c7f80cf587c6d155250602e25d98cadcb"
+    },
+    "dataset": "Stratified sample of deciding games, unchanged cases included",
+    "opponents": "Historical opponent and seat strata",
+    "seeds": {
+      "protocol": 20261224
+    },
+    "unit": "sampled_series",
+    "n": 384,
+    "decision": "keep_baseline",
+    "result": "Paired score delta +0.17 pp, CI [-1.13, +1.48]. No BO3 improvement established.",
+    "evidence": "experiments/KD1.json",
+    "evidence_sha256": "dbd94024de6f98b51e110918ed7072898b145db44d2c8970925274c3df9b0eab",
+    "receipt_sha256": "b95a4f43675e7196a4ad3cdb5a1ce0ff8e8ff1824b0e15e10b26c1c79657a79b"
+  }
+]

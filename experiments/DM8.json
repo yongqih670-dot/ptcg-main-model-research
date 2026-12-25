@@ -1,0 +1,31 @@
+{
+  "id": "DM8",
+  "formal": 100800,
+  "baseline": 20400,
+  "confirmation": 8000,
+  "vs_DM4_WDL": {
+    "D1A": [
+      205,
+      0,
+      195
+    ],
+    "F1D": [
+      158,
+      0,
+      242
+    ]
+  },
+  "confirmation_WDL": {
+    "D1A": [
+      2273,
+      0,
+      1727
+    ],
+    "F1D": [
+      2246,
+      0,
+      1754
+    ]
+  },
+  "decision": "not_promoted"
+}

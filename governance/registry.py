@@ -1,0 +1,119 @@
+"""Validate closed experiments and render their public index. Python 3.12+."""
+import argparse
+import json
+import re
+from collections import Counter
+
+from public_sync import ROOT, digest, regular
+
+DIRECTORY = ROOT / "experiments"
+SHA = re.compile("[0-9a-f]{64}")
+KEY = re.compile("[A-Za-z0-9_-]+")
+FIELDS = set("""id status code_sha256 config_sha256 environment parents models dataset opponents
+                seeds unit n decision result evidence evidence_sha256 receipt_sha256""".split())
+DECISIONS = {"not_promoted", "deck_selected", "candidate", "retained", "stopped",
+             "opponent_only", "keep_baseline"}
+
+
+def require(condition, label):
+    if not condition:
+        raise ValueError("Invalid registry: " + label)
+
+
+def unique(pairs):
+    require(len(dict(pairs)) == len(pairs), "repeated JSON key")
+    return dict(pairs)
+
+
+def load(path):
+    return json.loads(path.read_bytes(), object_pairs_hook=unique)
+
+
+def validate(row):
+    require(set(row) == FIELDS, "schema")
+    key = row["id"]
+    require(re.fullmatch("[A-Z]+[0-9]+", key) and row["status"] == "closed", "identity")
+    require(row["decision"] in DECISIONS, key + " decision")
+    require(type(row["n"]) is int and row["n"] > 0 and KEY.fullmatch(row["unit"]), key + " units")
+    for field in ["result", "dataset", "opponents", "environment"]:
+        value = row[field]
+        if field == "environment" and value is None:
+            continue
+        require(isinstance(value, str) and value.strip() and not set(value) & set("|\r\n<>"), field)
+    for field in ["models", "parents", "code_sha256", "seeds"]:
+        items = row[field]
+        require(isinstance(items, dict), field)
+        for label, value in items.items():
+            require(KEY.fullmatch(label), label)
+            if field == "seeds":
+                require(type(value) is int and value >= 0, label)
+            else:
+                require(isinstance(value, str) and SHA.fullmatch(value), label)
+    for field in ["config_sha256", "receipt_sha256"]:
+        require(row[field] is None or SHA.fullmatch(row[field]), field)
+    path = row["evidence"]
+    require(path in {f"reports/{key}/STAGE_REPORT.md", f"experiments/{key}.json",
+                     f"research/autonomy/{key}-result.json"}, key + " evidence path")
+    file = regular(ROOT, path)
+    require(digest(file.read_bytes()) == row["evidence_sha256"], key + " evidence hash")
+    if path.startswith("experiments/"):
+        summary = load(file)
+        require(summary["id"] == key and summary["decision"] == row["decision"]
+                and row["receipt_sha256"], key + " closure")
+        return summary
+
+
+def check(rows):
+    by_id = {r["id"]: r for r in rows}
+    require(len(by_id) == len(rows), "duplicate stage")
+    summaries = {r["id"]: validate(r) for r in rows}
+    tr = by_id["TR16"]
+    require(tr["models"]["v107"] == load(ROOT / "research/autonomy/TR16_REGISTERED_ENDPOINT.json")
+            ["model_sha256"], "TR16 endpoint")
+    require(tr["config_sha256"] == digest((ROOT / "research/autonomy/TR16_EVALUATION_PUBLIC.json")
+                                         .read_bytes()), "TR16 config")
+    for phase, wins in [("TR15", 970), ("TR16", 997)]:
+        path = ROOT / "evidence" / phase / "primary-outcomes.jsonl"
+        counts = Counter(json.loads(line)["result"] for line in path.read_bytes().splitlines())
+        require(counts.total() == 1600 and counts["win"] == wins, phase + " WDL")
+    require(sum(by_id[f"DM{i}"]["n"] for i in range(1, 8)) == 55080, "DM1-7 total")
+    for child, parent in [("DM3", "DM2"), ("DM4", "DM3"), ("DM5", "DM4"), ("KD1", "DM4")]:
+        require(by_id[child]["parents"][parent] == by_id[parent]["models"]["D1"], child + " lineage")
+    d = summaries["DM8"]
+    require(sum(d[x] for x in ["formal", "baseline", "confirmation"]) == by_id["DM8"]["n"], "DM8 total")
+    for arm in ("D1A", "F1D"):
+        require(sum(d["vs_DM4_WDL"][arm]) == 400 and sum(d["confirmation_WDL"][arm]) == 4000,
+                arm + " panel")
+    d = summaries["DM9"]
+    require(d["calibration"] == by_id["DM9"]["n"] and not d["ppo_decisions"]
+            and not all(d["gates"].values()), "DM9 stop")
+    d = summaries["OP1"]
+    require(d["counts"]["calibration"] == by_id["OP1"]["n"] and
+            all(d["V6"][k] == dict(wins=87, BO3=100, draws=0) for k in ["focus", "old"]), "OP1")
+    d = summaries["KD1"]
+    lo, hi = d["primary"]["ci95"]
+    require(d["strata"] * d["per_stratum"] == by_id["KD1"]["n"] and not d["formal_admission"]
+            and lo <= 0 <= hi and lo <= d["primary"]["delta"] <= hi, "KD1")
+
+
+def render(rows):
+    lines = ["# Closed experiments", "",
+             "[Scope, missing values and verification](../CONTRIBUTING.md) · [Registry](registry.json)",
+             "", "Stage | Scope | Decision | Selected result", "---|---|---|---"]
+    for r in rows:
+        link = f"[{r['id']}](../{r['evidence']})"
+        lines.append(f"{link} | {r['n']:,} {r['unit']} | {r['decision']} | {r['result']}")
+    return "\n".join(lines) + "\n"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--write-index", action="store_true")
+    args = parser.parse_args()
+    records = load(DIRECTORY / "registry.json")
+    check(records)
+    index = DIRECTORY / "README.md"
+    if args.write_index:
+        index.write_bytes(render(records).encode())
+    require(index.read_bytes() == render(records).encode(), "stale index")
+    print(f"{len(records)} closed stages. TR16 997/1600 vs TR15 970/1600.")
