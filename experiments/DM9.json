@@ -1,0 +1,12 @@
+{
+  "id": "DM9",
+  "calibration": 800,
+  "gates": {
+    "behavior": false,
+    "match_score": false,
+    "reliable": true,
+    "tempo": false
+  },
+  "ppo_decisions": 0,
+  "decision": "stopped"
+}

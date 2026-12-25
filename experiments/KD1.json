@@ -1,0 +1,15 @@
+{
+  "id": "KD1",
+  "strata": 16,
+  "per_stratum": 24,
+  "primary": {
+    "ci95": [
+      -0.011284722222222224,
+      0.014756944444444444
+    ],
+    "delta": 0.0017361111111111112,
+    "net_equivalent": 0.6666666666666667
+  },
+  "formal_admission": false,
+  "decision": "keep_baseline"
+}

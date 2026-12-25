@@ -1,0 +1,23 @@
+{
+  "id": "OP1",
+  "counts": {
+    "blind_smoke": 8,
+    "calibration": 1200,
+    "stress": 280,
+    "training_interface": 32,
+    "transfer": 400
+  },
+  "V6": {
+    "focus": {
+      "wins": 87,
+      "draws": 0,
+      "BO3": 100
+    },
+    "old": {
+      "wins": 87,
+      "draws": 0,
+      "BO3": 100
+    }
+  },
+  "decision": "opponent_only"
+}
