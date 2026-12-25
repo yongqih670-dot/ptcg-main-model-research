@@ -1,0 +1,79 @@
+import copy
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import public_sync as sync
+import registry
+
+
+class GovernanceTests(unittest.TestCase):
+    def test_snapshots(self):
+        report = sync.compare()
+        self.assertEqual((report["overlap"], len(report["divergent"])), (148, 32))
+        self.assertIn("public_agent.py", report["divergent"])
+
+    def test_imports(self):
+        for at, expected in [(".", "ptcg_lab"), ("src", "source/ptcg_lab")]:
+            command = "import importlib.util as u; print(u.find_spec('ptcg_lab.public_agent').origin)"
+            actual = subprocess.check_output([sys.executable, "-B", "-c", command],
+                                             cwd=sync.ROOT / at, text=True)
+            self.assertEqual(Path(actual.strip()), sync.ROOT / expected / "public_agent.py")
+
+    def test_accounting(self):
+        from ptcg_lab.ppo_accounting import update_decisions
+        row = {"decisions": 8, "steps": [
+            dict(epoch=0, offset=0, batch=5, skipped_for_kl=False),
+            dict(epoch=0, offset=5, batch=3, skipped_for_kl=True)]}
+        self.assertEqual(update_decisions(row), 5)
+        row["steps"][1]["offset"] = 4
+        with self.assertRaises(ValueError):
+            update_decisions(row)
+
+    def test_selective_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            local, dest = Path(tmp) / "local", Path(tmp) / "public"
+            package = local / "ptcg_lab"
+            package.mkdir(parents=True)
+            dest.mkdir()
+            name = "demo.py"
+            data = b"x = 1\n"
+            (package / name).write_bytes(data)
+            with patch.object(sync, "SRC", dest), patch.object(sync, "allowed",
+                    return_value={name: sync.digest(data)}):
+                sync.compare(local)
+                self.assertFalse(list(dest.iterdir()))
+                with self.assertRaises(ValueError):
+                    sync.copy_one(local, "../demo.py")
+                sync.copy_one(local, name)
+                with self.assertRaises(FileExistsError):
+                    sync.copy_one(local, name)
+                (package / name).write_bytes(b"x = 2\n")
+                with self.assertRaises(ValueError):
+                    sync.copy_one(local, name)
+                self.assertEqual((dest / name).read_bytes(), data)
+
+    def test_markers(self):
+        for marker in (b"\0", b"/" + b"home/test", b"ghp_" + b"x" * 30,
+                       b"pass" + b"word=" + b"example", b"x" * 140000):
+            with self.assertRaises(ValueError):
+                sync.scan(marker)
+
+    def test_registry_rejects_drift(self):
+        rows = registry.load(registry.DIRECTORY / "registry.json")
+        for key, value in (("status", "active"), ("n", -1), ("evidence_sha256", "0"*64),
+                           ("models", {"D1": "bad"}), ("evidence", "../secret")):
+            row = copy.deepcopy(rows[1])
+            row[key] = value
+            with self.assertRaises(ValueError):
+                registry.validate(row)
+        with self.assertRaises(ValueError):
+            registry.check(rows + rows[:1])
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(sync.ROOT / "src"))
+    unittest.main(verbosity=2)
