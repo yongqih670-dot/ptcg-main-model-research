@@ -1,5 +1,9 @@
 # PTCG 精选研究材料
 
+**[已结案实验索引](../experiments/README.md) · [公开开发入口](../src/ptcg_lab/) · [对照、贡献与发布](../CONTRIBUTING.md)**
+
+DM8 未晋级，DM9 在陪练校准后停止。OP1 交付陪练，KD1 未确认改招收益。后四项仅公开结果摘要。下方保留历史快照说明。
+
 [原始发布说明与完整成绩表](../README.md) · [DM1–DM7 报告](../reports/README.md) · [训练与恢复说明](../docs/REPRODUCE.md) · [数据范围](../docs/DATA.md) · [来源与许可](../docs/THIRD_PARTY.md)
 
 **查对战结论**可从 [DM7 结案报告](../reports/DM7/STAGE_REPORT.md) 开始。**复核训练效果**可按下表查找同一谱系的父版、冻结配置和评测结局。**恢复历史材料**可使用表中的提交或下方标签。公开快照不含权重和完整续训状态。
