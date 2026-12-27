@@ -13,6 +13,8 @@ EXTRA = {
 
 
 def inspect_tree():
+    from review import check_index
+    check_index()
     frozen = set(archive())
     allowed()
     entries = subprocess.check_output(["git", "ls-files", "-sz"], cwd=ROOT).split(b"\0")
@@ -26,7 +28,7 @@ def inspect_tree():
         if mode != b"100644" or stage != b"0":
             raise ValueError("Require regular non-executable tracked files")
         tracked.add(path)
-        if path in frozen or path == MANIFEST:
+        if path in frozen or path in (MANIFEST, "governance/reviewed.json"):
             continue
         if path not in EXTRA and not re.fullmatch(
             r"(?:governance|src/ptcg_lab)/[A-Za-z][A-Za-z0-9_]*\.py|experiments/[A-Z]+[0-9]+\.json",
@@ -47,6 +49,7 @@ if __name__ == "__main__":
     if not __debug__:
         raise ValueError("Statistical checks require assertions")
     inspect_tree()
+    run("governance/test_review.py")
     for name in ("curated", "framework_v3", "tr15_snapshot", "tr12_results",
                  "tr13_results", "tr14_tr15_results", "tr16_results"):
         run(f"tools/verify_{name}.py")
