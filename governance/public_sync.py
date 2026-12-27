@@ -1,5 +1,6 @@
 """Compare published package paths only. Copy one reviewed file only on explicit request."""
 import argparse
+import os
 import hashlib
 import json
 from pathlib import Path
@@ -21,12 +22,25 @@ UNSAFE = re.compile(
 )
 
 
+ADDITIONAL = re.compile(
+    r"(?i)(?:\b(?:bearer|basic)\s+[a-z0-9+/_=.-]{16,}"
+    r"|(?:ssh-(?:rsa|ed25519)|ecdsa-sha2-\w+)\s+[a-z0-9+/=]{20,}"
+    r"|(?:file|ssh|sftp)://|\\\\[^\\\s]+\\(?:users|share)\\"
+    r"|(?:^|[\s'\"+])(?:~|%userprofile%)[/\\]|\\[u]sers\\"
+    r"|\b(?:gho|ghr|ghu|ghs|ghp)_[a-z0-9]{16,}|xox[baprs]-[a-z0-9-]{16,}"
+    r"|(?:client[_-]?secret|access[_-]?key|private[_-]?key|cookie)"
+    r"""['"]?\s*[:=]\s*['"]?[^\s'"]{4,}"""
+    r"|[\x01-\x08\x0b\x0c\x0e-\x1f\u202a-\u202e\u2066-\u2069])"
+)
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
 def scan(data):
-    if len(data) > 131072 or UNSAFE.search(data.decode("utf-8")):
+    text = data.decode("utf-8")
+    if len(data) > 131072 or UNSAFE.search(text) or ADDITIONAL.search(text):
         raise ValueError("Sensitive marker, binary or oversized file")
 
 
@@ -52,7 +66,14 @@ def regular(base, name):
 
 
 def allowed():
-    policy = json.loads((ROOT / "governance/sync.json").read_bytes())
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError("Duplicate copy approval")
+        return dict(pairs)
+
+    policy = json.loads(regular(ROOT, "governance/sync.json").read_bytes(), object_pairs_hook=unique)
+    if not isinstance(policy, dict):
+        raise ValueError("Expected copy allowlist")
     for name, sha in policy.items():
         if not MODULE.fullmatch(name) or not re.fullmatch("[0-9a-f]{64}", sha):
             raise ValueError("Expected exact Python filename and SHA-256")
@@ -92,6 +113,9 @@ def copy_one(local, name):
     sha = allowed().get(name)
     if not sha:
         raise ValueError("Not allowlisted")
+    if not MODULE.fullmatch(name):
+        raise ValueError("Invalid copy path")
+    local = Path(os.path.abspath(local))
     src = regular(local, "ptcg_lab/" + name)
     dest = regular(SRC, name)
     if local in ROOT.parents or ROOT in local.parents or ROOT == local:

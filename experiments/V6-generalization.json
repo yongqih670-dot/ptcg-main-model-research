@@ -1,0 +1,36 @@
+{
+  "id": "V6-generalization",
+  "decision": "candidate",
+  "source": "V6-SWA-generalization-20261223",
+  "closed_utc": "2026-12-23",
+  "protocol": "plan.json",
+  "report_sha256": "7eb9fa79fc79bcbec71d6a179003ce6ece88b59e06ac57156f5ff9b0e653f706",
+  "n": 9600,
+  "WDL": [
+    [
+      2257,
+      0,
+      943
+    ],
+    [
+      2259,
+      0,
+      941
+    ],
+    [
+      2325,
+      0,
+      875
+    ]
+  ],
+  "order": [
+    "DM4",
+    "v61",
+    "SWA"
+  ],
+  "ci95_pp": [
+    -0.09,
+    4.31
+  ],
+  "primary": "SWA minus DM4 score. Positive lower bound required. No attribution to averaging alone."
+}

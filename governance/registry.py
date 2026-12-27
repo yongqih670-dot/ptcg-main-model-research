@@ -29,10 +29,13 @@ def load(path):
     return json.loads(path.read_bytes(), object_pairs_hook=unique)
 
 
+STAGE = r"(?:[A-Z]+[0-9]+|OP1AB|V6-verify|V6-generalization)"
+
+
 def validate(row):
     require(set(row) == FIELDS, "schema")
     key = row["id"]
-    require(re.fullmatch("[A-Z]+[0-9]+", key) and row["status"] == "closed", "identity")
+    require(re.fullmatch(STAGE, key) and row["status"] == "closed", "identity")
     require(row["decision"] in DECISIONS, key + " decision")
     require(type(row["n"]) is int and row["n"] > 0 and KEY.fullmatch(row["unit"]), key + " units")
     for field in ["result", "dataset", "opponents", "environment"]:
@@ -74,6 +77,10 @@ def check(rows):
     frozen = json.dumps(rows[:12], sort_keys=True, separators=(",", ":")).encode()
     require(digest(frozen) == "125e01b0d02911151e1712ed1c8a47e01971b04e45151eccf88e9129e9b9129f",
             "initial closed records changed")
+    recent = json.dumps(rows[12:20], sort_keys=True, separators=(",", ":")).encode()
+    require(digest(recent) == "4c9f7110e19d8280625616a90abefe51e3276a6ea582d1f23ef23cbe2374e0d9",
+            "December closed records changed")
+    check_recent(by_id, summaries)
     tr = by_id["TR16"]
     require(tr["models"]["v107"] == load(ROOT / "research/autonomy/TR16_REGISTERED_ENDPOINT.json")
             ["model_sha256"], "TR16 endpoint")
@@ -101,6 +108,41 @@ def check(rows):
     lo, hi = d["primary"]["ci95"]
     require(d["strata"] * d["per_stratum"] == by_id["KD1"]["n"] and not d["formal_admission"]
             and lo <= 0 <= hi and lo <= d["primary"]["delta"] <= hi, "KD1")
+
+
+def check_recent(rows, summaries):
+    dm4 = rows["DM4"]["models"]["D1"]
+    swa = rows["V6-verify"]["models"]["SWA"]
+    for key in ("V6-verify", "V6-generalization", "KD2", "KD3", "OP1AB", "SP1", "DK1", "DK2"):
+        row, data = rows[key], summaries[key]
+        require(data["n"] == row["n"] and SHA.fullmatch(data["report_sha256"]), key)
+        require(row["parents"] == ({"V6_SWA": swa} if key.startswith("DK") else {"DM4": dm4}),
+                key + " parent")
+        if key.startswith("V6") or key == "KD3":
+            require(all(sum(cell) * 3 == row["n"] for cell in data["WDL"]), key + " cells")
+            if key.startswith("V6"):
+                require(row["models"] == rows["V6-verify"]["models"], "V6 identity")
+        elif key == "KD2":
+            require(sum(data["sample_sizes"]) == row["n"] and row["unit"] == "sampled_series",
+                    "KD2 samples")
+        elif key == "OP1AB":
+            require(sum(data["all_BO3"].values()) == row["n"] and len(row["models"]) == 6
+                    and all(sum(cell) == 800 for cell in data["heldout_WDL"].values()), key)
+        else:
+            for name, size in (("target", 4), ("guard", 6)):
+                group = data[name]
+                scores = []
+                for arm in ("A", "B"):
+                    w, d, loss = group["WDL"][arm]
+                    require(w + d + loss == 1200 and row["n"] == 4800, key + " confirmation")
+                    scores.append((w + .5 * d) / 12)
+                delta = round(scores[1] - scores[0], 4)
+                lo, hi = group["ci95_pp"]
+                require(lo <= delta <= hi and delta == group["delta_pp"]
+                        and len(group["opponent_pp"]) == size, key + " score")
+            require(data["target"]["delta_pp"] < 5, key + " gate")
+            if key.startswith("DK"):
+                require(set(row["models"].values()) == {swa}, key + " fixed weights")
 
 
 def render(rows):

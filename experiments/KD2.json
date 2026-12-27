@@ -1,0 +1,33 @@
+{
+  "id": "KD2",
+  "decision": "keep_baseline",
+  "source": "KD2-DM4-20261225",
+  "closed_utc": "2026-12-25",
+  "protocol": "PROTOCOL.json",
+  "report_sha256": "23360a3bf4e0923306f7ae67dbc8d484d8ab865b40d596b5d2b7e5ccfa5cb4d1",
+  "n": 896,
+  "sample_sizes": [
+    448,
+    448
+  ],
+  "excluded_pilots": [
+    28,
+    28
+  ],
+  "second_protocol_sha256": "463ae3f4f4d57a24d382fe1139a4523192f08024b999723670958204f3203b32",
+  "primary": "Paired final score vs stock, including unchanged cases. Filtered sequence then independent filtered handback.",
+  "delta_pp": [
+    -1.41,
+    -0.89
+  ],
+  "ci95_pp": [
+    [
+      -2.75,
+      -0.07
+    ],
+    [
+      -2.16,
+      0.37
+    ]
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "id": "DK1",
+  "decision": "keep_baseline",
+  "source": "DK1-V6-deck-20261227",
+  "closed_utc": "2026-12-27",
+  "protocol": "PROTOCOL.json",
+  "report_sha256": "177f01d9bdbb91afec60b364e83741ee5b90302e8949d182262422c648701a6f",
+  "n": 4800,
+  "deck_sha256": {
+    "A": "888f4a92d8942b18a7d601f4cd587caf312f3a9771eda925da575fc97ad17489",
+    "B": "43e36f74babdc0497b06a9260781126df65740f7c0c984e07795b3923ba6a81b"
+  },
+  "primary": "Confirmation B minus A. Target >=5 pp, lower bound positive and >=3 positive opponents. Safety one-sided lower above -3 pp and worst >= -8 pp.",
+  "screen_BO3": 1000,
+  "training_BO3": 0,
+  "pretest_BO3": 320,
+  "pretest": "calibration",
+  "evaluation_sha256": "f568eb8837b63f0f572800a5c4eaba3d9fba8a17dad681bb1bf1110e589d056d",
+  "target": {
+    "WDL": {
+      "A": [
+        713,
+        2,
+        485
+      ],
+      "B": [
+        745,
+        0,
+        455
+      ]
+    },
+    "delta_pp": 2.5833,
+    "ci95_pp": [
+      -1.125,
+      6.25
+    ],
+    "one_sided_lower_pp": -0.5417,
+    "opponent_pp": [
+      8.6667,
+      1.0,
+      1.3333,
+      -0.6667
+    ]
+  },
+  "guard": {
+    "WDL": {
+      "A": [
+        864,
+        0,
+        336
+      ],
+      "B": [
+        799,
+        0,
+        401
+      ]
+    },
+    "delta_pp": -5.4167,
+    "ci95_pp": [
+      -9.0,
+      -1.8333
+    ],
+    "one_sided_lower_pp": -8.4167,
+    "opponent_pp": [
+      -3.0,
+      -5.5,
+      -10.0,
+      -1.5,
+      -3.5,
+      -9.0
+    ]
+  }
+}

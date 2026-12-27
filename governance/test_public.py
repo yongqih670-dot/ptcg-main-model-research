@@ -64,8 +64,19 @@ class GovernanceTests(unittest.TestCase):
 
     def test_well_formed_but_wrong_fingerprint(self):
         rows = registry.load(registry.DIRECTORY / "registry.json")
-        rows[-1]["receipt_sha256"] = "a" * 64
+        rows[11]["receipt_sha256"] = "a" * 64
         with self.assertRaisesRegex(ValueError, "initial closed records"):
+            registry.check(rows)
+
+    def test_new_closed_stages(self):
+        rows = registry.load(registry.DIRECTORY / "registry.json")
+        for row in rows[12:20]:
+            self.assertEqual(registry.validate(row)["n"], row["n"])
+        for key in ("V6-active", "OP1ABC", "V6-verify/other"):
+            with self.assertRaisesRegex(ValueError, "identity"):
+                registry.validate(dict(rows[12], id=key))
+        rows[19]["n"] += 1000
+        with self.assertRaisesRegex(ValueError, "December"):
             registry.check(rows)
 
     def test_registry_rejects_drift(self):
@@ -80,6 +91,13 @@ class GovernanceTests(unittest.TestCase):
             registry.check(rows + rows[:1])
 
 
-if __name__ == "__main__":
+def load_tests(loader, tests, pattern):
     sys.path.insert(0, str(sync.ROOT / "src"))
+    for name in ("test_automatic_usage", "test_local_gpu_guard", "test_machine_lanes",
+                 "test_opponent_league", "test_sprint_protocol", "test_baseline"):
+        tests.addTests(loader.loadTestsFromName(name))
+    return tests
+
+
+if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,0 +1,173 @@
+{
+  "core": {
+    ".github/README.md": [
+      "e44b6b2cb719e5d1b688c6e0f7e2e472be93b62a16c4c8c93d71b0b5116eb67a",
+      "d77c64ee81f3e9134e1312946f8155b2e7881d85b4aa7d73e8f0d3a6f1ad6896"
+    ],
+    ".github/pull_request_template.md": [
+      "fdd0a7d3a0d3ad0b3ca4c404a417dabdbeab6b29fa92a1bd87370328795b3c34"
+    ],
+    ".github/workflows/public.yml": [
+      "b423e34e09cfa37a8957052f91e37031a8c231ab4090003cd61179d22ca8969f"
+    ],
+    "CONTRIBUTING.md": [
+      "4d97b93da4e15bd6588912eb427bf9520112c06744dab789216c2d6591dec860"
+    ],
+    "experiments/DM8.json": [
+      "0640df2631eb330e24cfdac6e14a890f4c356502ef7bc20e0a558e42f921ca20"
+    ],
+    "experiments/DM9.json": [
+      "992c7b9892adc643ede37b6eef6c5403ebf1968628f4115b29ad208267e12be1"
+    ],
+    "experiments/KD1.json": [
+      "dbd94024de6f98b51e110918ed7072898b145db44d2c8970925274c3df9b0eab"
+    ],
+    "experiments/OP1.json": [
+      "a505dffdf9bb7bbc981ba17ab574674f19e974f0075115cb312b646d656cfcc5"
+    ],
+    "experiments/README.md": [
+      "4a57523fda281c73c129c77a1884cb0a72edb34469406d19057d2ade0bbeca2a",
+      "6dac38cf789422e73478c3185b5424b8babf891ae419f9fba0e8a12c8f2bdf71"
+    ],
+    "experiments/registry.json": [
+      "c1e3923848ec7deb0262a91def983f26d4b9faaad9e26864aa5a1f4db4615564",
+      "ec6e2268dce81689b806f97ed2033271dea7491042d4ff72daea3d445b83f63d"
+    ],
+    "governance/check.py": [
+      "0cc0dc581be18a70516c295eb60f107773d04a4d176fe813046647acc49d221f",
+      "9332119cbc2e10775ff34b6980cea97bcedcf81eb1230267352f0bf1630a0561",
+      "80dbb6d13b35772a7a70826b44454b5c5cb66582be9a99335884984b22910052",
+      "0fbd71009ce7527610a9453273c34b318119a8b58169cde46fc61f57241a050b",
+      "3da5a8a21943bf49e94c2c4a102da7f1e9534049d369b29737b45fcd289fd3a9",
+      "73b4712fa80a39924d8ab34d9357fee26b4feb2a3fca02a1789a7ca4308d260c",
+      "b972c095a172b83d2820a6a259e0369f2f3eb4ae512e37774eb837265d99a8d1"
+    ],
+    "governance/preview.py": [
+      "e5552ac5c059a23713b53c5ef22461d4b1698a186af20bf75d15e13a76f7acdc"
+    ],
+    "governance/public_sync.py": [
+      "db54cc7fd751d13799c4349654eff25e1ebbd813cf91ba69353ba1329be48f26"
+    ],
+    "governance/registry.py": [
+      "c0f2b8bfcf227573b9129d5750e568e274cdfee02a16dc6dc08a996adb403fce",
+      "b94e867dee85ab1da39c22bcf28433ee109f74e0d910a1930bbc64f7542c4b1e"
+    ],
+    "governance/review.py": [
+      "86338932390949be69d9462d902b085e1acdc048e30a6225e6093d49f317153c"
+    ],
+    "governance/sync.json": [
+      "e726e1450e5f93dd94a1255d086dc0f04caa5068612e9c3093fd1d2f8faf4917"
+    ],
+    "governance/test_public.py": [
+      "20b0bd48842e94dd61eb71e844197bd4dacb75a1d573a1ce5f2f47c8bbd25f77",
+      "f0793ce1f8a6667f50bf223191970c7efcc4c876c81acf6b35481258c73b5623",
+      "854415c140e360c0ff0635fde10c44518a8891c14dab471ce333144b94f2e637",
+      "8ccbb6f3bd4ee77742f4de38db327eb561333fc0bcabcb9f245e33a0f06dcabe"
+    ],
+    "governance/test_review.py": [
+      "e517d38ac8bddd58aace689d99708b94972f55ebabf352ff426150189de82705"
+    ],
+    "src/ptcg_lab/__init__.py": [
+      "d42fb43992125b45e5b032db7fbc8222f0f6cd6cb04ce846602a96b6d90e5223"
+    ]
+  },
+  "evidence": {
+    "CHANGELOG.md": [
+      "d3891dc2521964f2018060cd540a601c17104d2c15871c1bec1bab6362381779"
+    ],
+    "PROGRESS.md": [
+      "42e93fc432f200d6c1c993752c6a3c01533842d8d35b5b6b6af9be5906698dd6"
+    ],
+    "experiments/DK1.json": [
+      "1cbecb250a79857179eac2bbf41d19ece348f44298839cf1658eaa826e95be0b"
+    ],
+    "experiments/DK2.json": [
+      "d8fbbd15905f4467b335f92e794c4af6293fca7c245af1a001e9f41e756b5bed"
+    ],
+    "experiments/KD2.json": [
+      "2525f2935cf971f495e3c7b5e00f2cf649c08901ca9904e4ab21cf3d5720c3e3"
+    ],
+    "experiments/KD3.json": [
+      "96718a5bec8a37f5549edf385050ccda50f9ce843a3c9534bae6bd965de0e6f9"
+    ],
+    "experiments/OP1AB.json": [
+      "97d36a5a38c7bd8df1326dc32e03a8b82b9a3b4ca83ad8dda09c729e551e6c05"
+    ],
+    "experiments/SP1.json": [
+      "a8e0f8deb3196b474bf9580b80b6fb95821077348bd41dfab203e92ad6a10fab"
+    ],
+    "experiments/V6-generalization.json": [
+      "f126c79c1468cc93ef3376cd080e73ef98906fe829bb2641a82b1d827b7c7125"
+    ],
+    "experiments/V6-verify.json": [
+      "8b5a1625c4352cbf434d6ce9379224483129fa9cfc32abfdaa860708ecfec981"
+    ]
+  },
+  "modules": {
+    "governance/local_inventory.py": [
+      "732bd261a45fda30b9a1358befb292e9dd71827f946e142b89f31adc4f44f0d4"
+    ],
+    "governance/test_automatic_usage.py": [
+      "baba9702aeb1bc79ceee21da2df94d27a701378783acb07d67935667efd6a952"
+    ],
+    "governance/test_baseline.py": [
+      "f2618e6065f44371d6a602b8983d0add0168ee0b5d56d5079302be2e69101a49"
+    ],
+    "governance/test_local_gpu_guard.py": [
+      "10131b7ace89f38105a9944e87b72e1848e2021fe8b112440a69981d6d9f7336"
+    ],
+    "governance/test_machine_lanes.py": [
+      "e6e71fc33ee419863feb9014fa3b31f4e1138b6481a295f2b42d51a7082acb64"
+    ],
+    "governance/test_opponent_league.py": [
+      "d061a8008e3dda8e27d665269b3e02c5cd7ac436598fec03d24a7c34579141f4"
+    ],
+    "governance/test_sprint_protocol.py": [
+      "aeee830c348bf44bfa7cfed6c7b3ad15d5f632974f16504bfc1cfcf11f2b526b"
+    ],
+    "src/ptcg_lab/fast_evaluation.py": [
+      "61c7aa3f1fdd0c4b7dd94b3c6ade6d94ec9932cc9cae5af3084bacf25f5aec7c"
+    ],
+    "src/ptcg_lab/local_gpu_guard.py": [
+      "0a1c7cb8a8d5dc6fed8745bd01a86c41bb295db227d14912cea594005e916a57"
+    ],
+    "src/ptcg_lab/machine_lanes.py": [
+      "b764fed643bd7c5edd0e5055161182e1e49bbc039ff98ebe5dcebb17bd90fd2c"
+    ],
+    "src/ptcg_lab/opponent_league.py": [
+      "15febead8f2797f51ca7496a9de137244b5db042042bd4f3e65e3ae2db770195"
+    ],
+    "src/ptcg_lab/opponent_pressure.py": [
+      "e315ccdc38fb79820d89fda70f48dabf3375269a8ec099d7446850b291b185c3"
+    ],
+    "src/ptcg_lab/ptcg_sprint_headroom.py": [
+      "698c93e1fd30cf10d38a6011e968ae33e8b1a43c12a14a4e370f36579819cf5b"
+    ],
+    "src/ptcg_lab/sprint_protocol.py": [
+      "37c266f115bf0a766387e3d2c84b5ce3d0e3ec2b7dc441d68b2f56fa1ef26ec8"
+    ],
+    "src/ptcg_lab/sprint_schedule.py": [
+      "ed22e45ffbc138efc279d14ebb548651bffe2684829705e0743c4af730e62f6d"
+    ],
+    "src/ptcg_lab/usage_accounting.py": [
+      "dafa964c481bfc4b19a756136b59dad57bee65c5bd83f6416b7f07a40e57a5ec"
+    ]
+  },
+  "variants": {
+    "governance/server_inventory.py": [
+      "2da63512a466d39cea59fb358e71863f7543e02d1580d5137fe454b98a6fa074"
+    ],
+    "governance/test_fp.py": [
+      "2be7ac897b098c7c2451d75973bba0af4ad0d4e4256590d115979ca77c62c151"
+    ],
+    "src/ptcg_lab/fp_eval.py": [
+      "2506ea3b00deee6041f162cd64e42a0eb277de62d941ebae4bb57014d9921c92"
+    ],
+    "src/ptcg_lab/fp_league.py": [
+      "4b8b1c47720e94d89656aef53444e6f4e7a1135a307feb23de6b0891ed3e3767"
+    ],
+    "src/ptcg_lab/fp_ppo_math.py": [
+      "42486eb36d7befa23750c646051cbd6f77f4ab6022e3ae43f4f5510db62e7a54"
+    ]
+  }
+}

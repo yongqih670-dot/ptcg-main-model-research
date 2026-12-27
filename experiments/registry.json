@@ -344,5 +344,259 @@
     "receipt_sha256": "b95a4f43675e7196a4ad3cdb5a1ce0ff8e8ff1824b0e15e10b26c1c79657a79b",
     "evidence_commit": null,
     "runtime_commit": null
+  },
+  {
+    "id": "V6-verify",
+    "status": "closed",
+    "code_sha256": {
+      "analysis": "47fd40d785e454aa74a4184199f43563968d8a0601886e7b0caa122affe8af94",
+      "worker": "a42a2e58ceb94ecf64bdeecad2df130ec9593cbd15bc35df004ee008b556bfaa"
+    },
+    "config_sha256": "946c4396860b35881a335311bc4ef3443959edfcb594dadbc1ac3c0a3bbebd5f",
+    "environment": null,
+    "parents": {
+      "DM4": "4e50196af2a6660465625b8a2e4f7d3c7f80cf587c6d155250602e25d98cadcb"
+    },
+    "models": {
+      "DM4": "4e50196af2a6660465625b8a2e4f7d3c7f80cf587c6d155250602e25d98cadcb",
+      "v61": "41669b67e7dd50322407dfd3f0e73f074a63248ea84da11f8703e37021542a29",
+      "SWA": "dda1dde7d4a1a2de7e8312d8a0e7fa2253bfc1e7e7211ca0c4e75144e140fe7f"
+    },
+    "dataset": "Fresh BO3 on original panel",
+    "opponents": "14 original opponents",
+    "seeds": {
+      "seed": 61223261,
+      "bootstrap_seed": 61223262
+    },
+    "unit": "BO3",
+    "n": 6720,
+    "decision": "candidate",
+    "result": "SWA vs DM4 +2.70 pp [0.09, 5.33]. SWA vs v61 inconclusive.",
+    "evidence": "experiments/V6-verify.json",
+    "evidence_sha256": "8b5a1625c4352cbf434d6ce9379224483129fa9cfc32abfdaa860708ecfec981",
+    "receipt_sha256": "bc51e8273af521b716b4bbc1b5c76b827f2ae91499d0c5ab30868133f7c8e8e4",
+    "evidence_commit": null,
+    "runtime_commit": null
+  },
+  {
+    "id": "V6-generalization",
+    "status": "closed",
+    "code_sha256": {
+      "analysis": "aa2aa34add4a532aed0f0502db12063ecc137c9cd7b32fab82067f6360927d61",
+      "worker": "a42a2e58ceb94ecf64bdeecad2df130ec9593cbd15bc35df004ee008b556bfaa"
+    },
+    "config_sha256": "3d975ef7dadab7adb4dd4f35e434f2428be561cacea98a85280f3beef3b7f28b",
+    "environment": null,
+    "parents": {
+      "DM4": "4e50196af2a6660465625b8a2e4f7d3c7f80cf587c6d155250602e25d98cadcb"
+    },
+    "models": {
+      "DM4": "4e50196af2a6660465625b8a2e4f7d3c7f80cf587c6d155250602e25d98cadcb",
+      "v61": "41669b67e7dd50322407dfd3f0e73f074a63248ea84da11f8703e37021542a29",
+      "SWA": "dda1dde7d4a1a2de7e8312d8a0e7fa2253bfc1e7e7211ca0c4e75144e140fe7f"
+    },
+    "dataset": "New panel excluding training opponents",
+    "opponents": "8 held-out opponents",
+    "seeds": {
+      "seed": 72319347,
+      "bootstrap_seed": 72319348
+    },
+    "unit": "BO3",
+    "n": 9600,
+    "decision": "candidate",
+    "result": "SWA vs DM4 +2.125 pp [-0.09, 4.31]. Transfer inconclusive.",
+    "evidence": "experiments/V6-generalization.json",
+    "evidence_sha256": "f126c79c1468cc93ef3376cd080e73ef98906fe829bb2641a82b1d827b7c7125",
+    "receipt_sha256": "8ccf82b928c03763419fbebd20266621bf709ad0496fd8a7abca9d2dfb1cae63",
+    "evidence_commit": null,
+    "runtime_commit": null
+  },
+  {
+    "id": "KD2",
+    "status": "closed",
+    "code_sha256": {
+      "analysis": "464d2aea7410a3f184b39b8dfa3f45b3c13ba2cadb30f923f5617bbc7417bf30",
+      "policy": "097cae643905ac3196bfb6a3161a962ef286437fafa4225b64c2e10deb3d3edc",
+      "ab_analysis": "e161694c4350820e6cf25a54d18d5ce52336538c0ed1cf9c49e59cc265f2ec2c"
+    },
+    "config_sha256": "645085f88ddbe14e549e8b3c2894abe6935d37df602bd8bbce4553b4ff31b59b",
+    "environment": null,
+    "parents": {
+      "DM4": "4e50196af2a6660465625b8a2e4f7d3c7f80cf587c6d155250602e25d98cadcb"
+    },
+    "models": {
+      "unchanged": "4e50196af2a6660465625b8a2e4f7d3c7f80cf587c6d155250602e25d98cadcb"
+    },
+    "dataset": "Paired historical game-three simulations, two disjoint samples",
+    "opponents": "7 opponent strata, both seats",
+    "seeds": {
+      "seed": 20261225
+    },
+    "unit": "sampled_series",
+    "n": 896,
+    "decision": "keep_baseline",
+    "result": "Filtered sequence -1.41 pp. Separate handback test -0.89 pp. No fresh match estimate.",
+    "evidence": "experiments/KD2.json",
+    "evidence_sha256": "2525f2935cf971f495e3c7b5e00f2cf649c08901ca9904e4ab21cf3d5720c3e3",
+    "receipt_sha256": "91fa1bde68dcc6b9d02269b62df1a9ccd65ea2c2bb940d0b19d71bd4e08b20ec",
+    "evidence_commit": null,
+    "runtime_commit": null
+  },
+  {
+    "id": "KD3",
+    "status": "closed",
+    "code_sha256": {
+      "analysis": "7f1ca9729c7814e28c2317afd930e0a66ea2cd6ad980f6a9fcfe7b2137e4a623",
+      "policy": "904d6fe3aa9474a75a1184f35abecc3d54feb1fb1d14abd14f18cb5dc6d6d3cb"
+    },
+    "config_sha256": "c9109267b8541fbda0cb7dd79fea4ce7a580fd92345e4c445231679a3ce38a36",
+    "environment": null,
+    "parents": {
+      "DM4": "4e50196af2a6660465625b8a2e4f7d3c7f80cf587c6d155250602e25d98cadcb"
+    },
+    "models": {
+      "unchanged": "4e50196af2a6660465625b8a2e4f7d3c7f80cf587c6d155250602e25d98cadcb"
+    },
+    "dataset": "Three policies, strict match wins",
+    "opponents": "14 OP1 default opponents",
+    "seeds": {
+      "seed": 20261225
+    },
+    "unit": "BO3",
+    "n": 5040,
+    "decision": "keep_baseline",
+    "result": "Long vs original +1.25 pp [-1.79, 4.29]. Keep DM4.",
+    "evidence": "experiments/KD3.json",
+    "evidence_sha256": "96718a5bec8a37f5549edf385050ccda50f9ce843a3c9534bae6bd965de0e6f9",
+    "receipt_sha256": "eb0247e1d20f6b1bd873865556a09ee12fef2f9610d744e2db87f9fa6914ac4a",
+    "evidence_commit": null,
+    "runtime_commit": null
+  },
+  {
+    "id": "OP1AB",
+    "status": "closed",
+    "code_sha256": {
+      "analyze": "eba57daf660a484773d5925ea52df5d495959f1405406296eff2826387774b95",
+      "evaluate_ab": "90bde8c1a59e06f408cfdba0498dae32348ecf60d64f9c0fb35ec6b1464f25c1"
+    },
+    "config_sha256": "71f501798b759d94b2a0719708b4ff9b707036b72ecf479aecf1341dd1dc63ce",
+    "environment": null,
+    "parents": {
+      "DM4": "4e50196af2a6660465625b8a2e4f7d3c7f80cf587c6d155250602e25d98cadcb"
+    },
+    "models": {
+      "A1": "f3afd7680a87cc5425925215049da2993056ecd56e126db9bcfecfedeef8ada0",
+      "A2": "3a96abb4b9293fca30df8a70efb997154fbf32ca7c7cd1db88eb20f803866d42",
+      "A3": "f3c83fa3ea7e2703df4956355effb4bfc031fd08877088253484fb870cdfd8ce",
+      "B1": "596d9d270e131b15e6cb9ce023ae4b696b45a9abe75320ac1b50a1bbacc6669e",
+      "B2": "61ebe53a94754dd95df2c476e7e4abbdf4a74c92b594beb697a06a25d2c7976f",
+      "B3": "6426c4b1d9f4d13834da74d55c7b8ee313d01c181347e514edd37d7583a18017"
+    },
+    "dataset": "Single training slot change, six endpoints plus two references",
+    "opponents": "4 held out, 6 general, 2 diagnostic",
+    "seeds": {
+      "pair1": 9122301,
+      "pair2": 9122302,
+      "pair3": 9122303,
+      "bootstrap_seed": 20261225
+    },
+    "unit": "BO3",
+    "n": 16800,
+    "decision": "keep_baseline",
+    "result": "Held-out B-A 0 pp [-0.21, 0.21]. Ceiling limits inference.",
+    "evidence": "experiments/OP1AB.json",
+    "evidence_sha256": "97d36a5a38c7bd8df1326dc32e03a8b82b9a3b4ca83ad8dda09c729e551e6c05",
+    "receipt_sha256": "cc84561db87142d5dec5fba521e494e6c69702ef85e3183f9c3e07e3fdc1e05b",
+    "evidence_commit": null,
+    "runtime_commit": null
+  },
+  {
+    "id": "SP1",
+    "status": "closed",
+    "code_sha256": {
+      "assay": "b15e684b84c9aea6db485c272346d134132cb9d7085e5430dbbc165684ece271",
+      "spgrid": "1a9ea0bc11dd0543e3cad5f1e86dfe4d2487338673c2fdf5fa76fad373428bea"
+    },
+    "config_sha256": "dc4ac7b81b60fdfda4e7e041864f6c9cb74623c1015189923f522f3fa0e31d14",
+    "environment": "CPU FP32 training",
+    "parents": {
+      "DM4": "4e50196af2a6660465625b8a2e4f7d3c7f80cf587c6d155250602e25d98cadcb"
+    },
+    "models": {
+      "A": "5ebfcccd0cc59a3014921c1624f36d1d12f02d0e11182f97cfbbba0f1aed95bc",
+      "B": "a473bd46dbfcf9f0deb19c423b7d2122d07209e30238e2c131a63b3ba84a975c"
+    },
+    "dataset": "Last five updates averaged per arm, confirmation only",
+    "opponents": "4 targets including two Ground, 6 safety",
+    "seeds": {
+      "seed": 261226941
+    },
+    "unit": "BO3",
+    "n": 4800,
+    "decision": "not_promoted",
+    "result": "Target +1.33 pp [-2.25, 4.92]. Only 2 of 4 positive.",
+    "evidence": "experiments/SP1.json",
+    "evidence_sha256": "a8e0f8deb3196b474bf9580b80b6fb95821077348bd41dfab203e92ad6a10fab",
+    "receipt_sha256": "e12da6e406eda4f4210ab7b06b301e2534e197205aa82966295dfdea413818e5",
+    "evidence_commit": null,
+    "runtime_commit": null
+  },
+  {
+    "id": "DK1",
+    "status": "closed",
+    "code_sha256": {
+      "assay": "b15e684b84c9aea6db485c272346d134132cb9d7085e5430dbbc165684ece271",
+      "audit_deck": "1a648ed1cd0530f3b72649f7382b2614febb0108643a68e6a458300b8a95feb1"
+    },
+    "config_sha256": "fe996cc178b32b8971bd36ef1b3ac5c6179295650581baf3216836d99a629647",
+    "environment": null,
+    "parents": {
+      "V6_SWA": "dda1dde7d4a1a2de7e8312d8a0e7fa2253bfc1e7e7211ca0c4e75144e140fe7f"
+    },
+    "models": {
+      "A": "dda1dde7d4a1a2de7e8312d8a0e7fa2253bfc1e7e7211ca0c4e75144e140fe7f",
+      "B": "dda1dde7d4a1a2de7e8312d8a0e7fa2253bfc1e7e7211ca0c4e75144e140fe7f"
+    },
+    "dataset": "Frozen SWA, deck change only, confirmation only",
+    "opponents": "4 Ground/Lucario targets, 6 safety",
+    "seeds": {},
+    "unit": "BO3",
+    "n": 4800,
+    "decision": "keep_baseline",
+    "result": "43e36f vs 888f target +2.58 pp, safety -5.42 pp. Keep 888f.",
+    "evidence": "experiments/DK1.json",
+    "evidence_sha256": "1cbecb250a79857179eac2bbf41d19ece348f44298839cf1658eaa826e95be0b",
+    "receipt_sha256": "6d7d95697863e818ada4b26508219b8343f64ad26f3bc70b7a8357bb7cc22b64",
+    "evidence_commit": null,
+    "runtime_commit": null
+  },
+  {
+    "id": "DK2",
+    "status": "closed",
+    "code_sha256": {
+      "assay": "b15e684b84c9aea6db485c272346d134132cb9d7085e5430dbbc165684ece271",
+      "audit_deck": "6d876bbb5a81d9b4937ed22453a89f9da0b9cadae7f542126a1a48efe2f7f8c0"
+    },
+    "config_sha256": "5aee3721733a129fe0a46f99a164779ce5ff25285137ae018b8c9fc6a629bbf9",
+    "environment": null,
+    "parents": {
+      "V6_SWA": "dda1dde7d4a1a2de7e8312d8a0e7fa2253bfc1e7e7211ca0c4e75144e140fe7f"
+    },
+    "models": {
+      "A": "dda1dde7d4a1a2de7e8312d8a0e7fa2253bfc1e7e7211ca0c4e75144e140fe7f",
+      "B": "dda1dde7d4a1a2de7e8312d8a0e7fa2253bfc1e7e7211ca0c4e75144e140fe7f"
+    },
+    "dataset": "Frozen SWA, deck change only, confirmation only",
+    "opponents": "Same development panel as DK1",
+    "seeds": {},
+    "unit": "BO3",
+    "n": 4800,
+    "decision": "keep_baseline",
+    "result": "8457b60 vs 888f target +3.54 pp, safety -4.25 pp. Keep 888f.",
+    "evidence": "experiments/DK2.json",
+    "evidence_sha256": "d8fbbd15905f4467b335f92e794c4af6293fca7c245af1a001e9f41e756b5bed",
+    "receipt_sha256": "a6a7c36a9cb8816e67ad3f8e7efaf9d69e37f7ca9127acea83ede308d5789f21",
+    "evidence_commit": null,
+    "runtime_commit": null
   }
 ]
