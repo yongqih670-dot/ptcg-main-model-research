@@ -91,6 +91,13 @@ class GovernanceTests(unittest.TestCase):
             registry.check(rows + rows[:1])
 
 
-if __name__ == "__main__":
+def load_tests(loader, tests, pattern):
     sys.path.insert(0, str(sync.ROOT / "src"))
+    for name in ("test_automatic_usage", "test_local_gpu_guard", "test_machine_lanes",
+                 "test_opponent_league", "test_sprint_protocol", "test_baseline"):
+        tests.addTests(loader.loadTestsFromName(name))
+    return tests
+
+
+if __name__ == "__main__":
     unittest.main(verbosity=2)
