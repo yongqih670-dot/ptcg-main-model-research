@@ -1,0 +1,36 @@
+{
+  "id": "V6-verify",
+  "decision": "candidate",
+  "source": "V6-SWA-verify-20261223",
+  "closed_utc": "2026-12-23",
+  "protocol": "plan.json",
+  "report_sha256": "aa12a423e6e53a76dc663bd2705daa7257b791d4ea5e4a14e51a4b8c081c59c0",
+  "n": 6720,
+  "WDL": [
+    [
+      1423,
+      1,
+      816
+    ],
+    [
+      1464,
+      0,
+      776
+    ],
+    [
+      1484,
+      0,
+      756
+    ]
+  ],
+  "order": [
+    "DM4",
+    "v61",
+    "SWA"
+  ],
+  "ci95_pp": [
+    0.09,
+    5.33
+  ],
+  "primary": "SWA minus DM4 score. Positive lower bound required. No attribution to averaging alone."
+}

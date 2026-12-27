@@ -1,0 +1,37 @@
+{
+  "id": "KD3",
+  "decision": "keep_baseline",
+  "source": "KD3-DM4-20261225",
+  "closed_utc": "2026-12-25",
+  "protocol": "PROTOCOL.json",
+  "report_sha256": "cb026c1a4f6314888a7cf9bfee29c9728aba0529ec878e123245fd2093c807e8",
+  "n": 5040,
+  "order": [
+    "original",
+    "short",
+    "long"
+  ],
+  "WDL": [
+    [
+      1060,
+      0,
+      620
+    ],
+    [
+      1083,
+      3,
+      594
+    ],
+    [
+      1081,
+      0,
+      599
+    ]
+  ],
+  "excluded_pilots": 84,
+  "primary": "Strict wins, long minus original. No confirmed improvement.",
+  "ci95_pp": [
+    -1.79,
+    4.29
+  ]
+}
