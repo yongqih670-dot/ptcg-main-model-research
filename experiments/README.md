@@ -16,3 +16,11 @@ Stage | Scope | Decision | Selected result
 [DM9](../experiments/DM9.json) | 800 calibration_BO3 | stopped | Failed behavior, tempo and score gates. No PPO.
 [OP1](../experiments/OP1.json) | 1,200 calibration_BO3 | opponent_only | V6 won 87/100 vs each of focus and old. No superiority established.
 [KD1](../experiments/KD1.json) | 384 sampled_series | keep_baseline | Paired score delta +0.17 pp, CI [-1.13, +1.48]. No BO3 improvement established.
+[V6-verify](../experiments/V6-verify.json) | 6,720 BO3 | candidate | SWA vs DM4 +2.70 pp [0.09, 5.33]. SWA vs v61 inconclusive.
+[V6-generalization](../experiments/V6-generalization.json) | 9,600 BO3 | candidate | SWA vs DM4 +2.125 pp [-0.09, 4.31]. Transfer inconclusive.
+[KD2](../experiments/KD2.json) | 896 sampled_series | keep_baseline | Filtered sequence -1.41 pp. Separate handback test -0.89 pp. No fresh match estimate.
+[KD3](../experiments/KD3.json) | 5,040 BO3 | keep_baseline | Long vs original +1.25 pp [-1.79, 4.29]. Keep DM4.
+[OP1AB](../experiments/OP1AB.json) | 16,800 BO3 | keep_baseline | Held-out B-A 0 pp [-0.21, 0.21]. Ceiling limits inference.
+[SP1](../experiments/SP1.json) | 4,800 BO3 | not_promoted | Target +1.33 pp [-2.25, 4.92]. Only 2 of 4 positive.
+[DK1](../experiments/DK1.json) | 4,800 BO3 | keep_baseline | 43e36f vs 888f target +2.58 pp, safety -5.42 pp. Keep 888f.
+[DK2](../experiments/DK2.json) | 4,800 BO3 | keep_baseline | 8457b60 vs 888f target +3.54 pp, safety -4.25 pp. Keep 888f.

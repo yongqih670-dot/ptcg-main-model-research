@@ -1,0 +1,69 @@
+{
+  "id": "SP1",
+  "decision": "not_promoted",
+  "source": "SP1-20261226",
+  "closed_utc": "2026-12-26",
+  "protocol": "PROTOCOL.json",
+  "report_sha256": "17844632f752e72d9601a58ccb7ea7a8055ecaf7324687ce4d0bf85ce714f80f",
+  "n": 4800,
+  "primary": "Confirmation B minus A. Target >=5 pp, lower bound positive and >=3 positive opponents. Safety one-sided lower above -3 pp and worst >= -8 pp.",
+  "screen_BO3": 1000,
+  "training_BO3": 1017,
+  "pretest_BO3": 720,
+  "pretest": "calibration",
+  "evaluation_sha256": "16c702d24c057645e4911b414b2f2b1eaee2472c502f3a13b7cab6e261731219",
+  "target": {
+    "WDL": {
+      "A": [
+        839,
+        0,
+        361
+      ],
+      "B": [
+        855,
+        0,
+        345
+      ]
+    },
+    "delta_pp": 1.3333,
+    "ci95_pp": [
+      -2.25,
+      4.9167
+    ],
+    "one_sided_lower_pp": -1.6667,
+    "opponent_pp": [
+      0.3333,
+      -1.3333,
+      8.0,
+      -1.6667
+    ]
+  },
+  "guard": {
+    "WDL": {
+      "A": [
+        773,
+        0,
+        427
+      ],
+      "B": [
+        791,
+        0,
+        409
+      ]
+    },
+    "delta_pp": 1.5,
+    "ci95_pp": [
+      -2.0833,
+      5.0833
+    ],
+    "one_sided_lower_pp": -1.5,
+    "opponent_pp": [
+      9.0,
+      8.0,
+      -3.5,
+      -4.0,
+      -3.0,
+      2.5
+    ]
+  }
+}

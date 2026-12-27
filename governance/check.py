@@ -3,10 +3,11 @@ import re
 import subprocess
 import sys
 
+from registry import STAGE
 from public_sync import ROOT, MANIFEST, allowed, archive, regular, scan
 
 EXTRA = {
-    MANIFEST, ".github/README.md", ".github/pull_request_template.md",
+    "PROGRESS.md", "CHANGELOG.md", MANIFEST, ".github/README.md", ".github/pull_request_template.md",
     ".github/workflows/public.yml", "CONTRIBUTING.md", "governance/sync.json",
     "experiments/registry.json", "experiments/README.md", "src/ptcg_lab/__init__.py",
 }
@@ -29,7 +30,7 @@ def inspect_tree():
         if path in frozen or path == MANIFEST:
             continue
         if path not in EXTRA and not re.fullmatch(
-            r"(?:governance|src/ptcg_lab)/[A-Za-z][A-Za-z0-9_]*\.py|experiments/[A-Z]+[0-9]+\.json",
+            rf"(?:governance|src/ptcg_lab)/[A-Za-z][A-Za-z0-9_]*\.py|experiments/{STAGE}\.json",
             path,
         ):
             raise ValueError("File outside public allowlist")

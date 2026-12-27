@@ -1,0 +1,66 @@
+{
+  "id": "OP1AB",
+  "decision": "keep_baseline",
+  "source": "OP1AB-DM4-20261225",
+  "closed_utc": "2026-12-26",
+  "protocol": "PROTOCOL.json",
+  "report_sha256": "5fb7b40e49ca78ce50fec28022982d310b70783b16fc1a810a243d05905ba7e0",
+  "n": 16800,
+  "primary": "Replacement minus original, score on four reserve opponents. Required +5 pp and positive lower bound. Conditional on three seed pairs.",
+  "ci95_pp": [
+    -0.21,
+    0.21
+  ],
+  "heldout_WDL": {
+    "A1": [
+      800,
+      0,
+      0
+    ],
+    "A2": [
+      798,
+      0,
+      2
+    ],
+    "A3": [
+      799,
+      0,
+      1
+    ],
+    "B1": [
+      799,
+      0,
+      1
+    ],
+    "B2": [
+      798,
+      0,
+      2
+    ],
+    "B3": [
+      800,
+      0,
+      0
+    ],
+    "DM4": [
+      800,
+      0,
+      0
+    ],
+    "V6": [
+      800,
+      0,
+      0
+    ]
+  },
+  "all_BO3": {
+    "A1": 2100,
+    "A2": 2100,
+    "A3": 2100,
+    "B1": 2100,
+    "B2": 2100,
+    "B3": 2100,
+    "DM4": 2100,
+    "V6": 2100
+  }
+}
