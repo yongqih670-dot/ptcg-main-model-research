@@ -52,3 +52,4 @@ if __name__ == "__main__":
         run(f"tools/verify_{name}.py")
     run("governance/registry.py")
     run("governance/test_public.py")
+    run("governance/test_fp.py")
