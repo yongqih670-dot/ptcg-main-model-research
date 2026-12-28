@@ -1,0 +1,52 @@
+{
+  "id": "GT1",
+  "decision": "not_promoted",
+  "source": "FT1-8457b60-20261227",
+  "closed_utc": "2026-12-27",
+  "protocol": "PROTOCOL.json",
+  "report_sha256": "1b79b0532ae5e22695e9fa35d74d706dba7da8d8bb5eca61e8b5c0e15705917f",
+  "n": 480,
+  "evaluation_sha256": "a731a25aba6c733b4731da463f6039833d18b616431b34ace95950a7a7ca2932",
+  "diagnostic": {
+    "WDL": {
+      "A": [
+        49,
+        0,
+        191
+      ],
+      "B": [
+        4,
+        0,
+        236
+      ]
+    },
+    "delta_pp": -18.75,
+    "ci95_pp": [
+      -23.75,
+      -13.75
+    ],
+    "opponent_pp": {
+      "D": -28.3333,
+      "F": -9.1667
+    }
+  },
+  "training": {
+    "BO3": 2541,
+    "effective_unique": 296149,
+    "updates": 18,
+    "optimizer_steps": 2063,
+    "SWA": [
+      14,
+      15,
+      16,
+      17,
+      18
+    ],
+    "transactions_sha256": "6e500655c88d7a509ff83f47f2e9c8a1bb999f062eb63bc53a7bfed6d7401fb9",
+    "swa_sha256": "283fe9fcb0733f0668ede7fc72a7572e377c58efbf6fd94484706998888ce715"
+  },
+  "deck_sha256": {
+    "A": "5f11d3b72fedb18d2903bc59c5c0aea1ef4c42543bd55ce4304d3702165afc1f",
+    "B": "5f11d3b72fedb18d2903bc59c5c0aea1ef4c42543bd55ce4304d3702165afc1f"
+  }
+}

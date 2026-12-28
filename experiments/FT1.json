@@ -1,0 +1,86 @@
+{
+  "id": "FT1",
+  "decision": "not_promoted",
+  "source": "FT1-8457b60-20261227",
+  "closed_utc": "2026-12-27",
+  "protocol": "PROTOCOL.json",
+  "report_sha256": "1b79b0532ae5e22695e9fa35d74d706dba7da8d8bb5eca61e8b5c0e15705917f",
+  "n": 4800,
+  "evaluation_sha256": "dd09107b2eed94a758d4a6125ec56f1fecb3bd25155d0f46398039f2295b761b",
+  "pretest_BO3": 0,
+  "screen_BO3": 1000,
+  "target": {
+    "WDL": {
+      "A": [
+        845,
+        0,
+        355
+      ],
+      "B": [
+        818,
+        0,
+        382
+      ]
+    },
+    "delta_pp": -2.25,
+    "ci95_pp": [
+      -5.8333,
+      1.3333
+    ],
+    "opponent_pp": {
+      "G3tempo": 8.3333,
+      "G9classic": 6.6667,
+      "D": -6.0,
+      "F": -18.0
+    },
+    "one_sided_lower_pp": -5.25
+  },
+  "guard": {
+    "WDL": {
+      "A": [
+        810,
+        1,
+        389
+      ],
+      "B": [
+        760,
+        0,
+        440
+      ]
+    },
+    "delta_pp": -4.2083,
+    "ci95_pp": [
+      -7.75,
+      -0.625
+    ],
+    "opponent_pp": {
+      "Luc1": -13.25,
+      "Luc2": 1.0,
+      "DM7_B": -11.0,
+      "C_Lop": -4.0,
+      "C_Ala": 1.5,
+      "T": 0.5
+    },
+    "one_sided_lower_pp": -7.1667
+  },
+  "score_gate_passed": false,
+  "training": {
+    "BO3": 2636,
+    "effective_unique": 660456,
+    "updates": 40,
+    "optimizer_steps": 4234,
+    "SWA": [
+      36,
+      37,
+      38,
+      39,
+      40
+    ],
+    "transactions_sha256": "01e89bb4b40c3b6acbad74ce1f9fc2c170dcb43cee67387c2caae5f13d1b2d02",
+    "swa_sha256": "80bf700d84e568e99f4867012cabd7e85c8f73f52633e8cf5ff049063ac7ddef"
+  },
+  "deck_sha256": {
+    "A": "888f4a92d8942b18a7d601f4cd587caf312f3a9771eda925da575fc97ad17489",
+    "B": "8457b6073fd6b0a38ce5c938fe1accff65105a23c1e7e51f9774433c3a16acb0"
+  }
+}

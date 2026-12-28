@@ -1,0 +1,100 @@
+{
+  "id": "GT2",
+  "decision": "not_promoted",
+  "source": "GT2-20261228",
+  "closed_utc": "2026-12-27",
+  "protocol": "PROTOCOL.json",
+  "report_sha256": "5fbfdc26aa15f2c37ec5f7ab1ad1053316d20b470a2a26c3b151aa51ee971227",
+  "n": 4800,
+  "evaluation_sha256": "bc5e8ace24cbf9336df96728660988b9cf5171c475c82ed399ce78b112f12fec",
+  "pretest_BO3": 200,
+  "screen_BO3": 1000,
+  "target": {
+    "WDL": {
+      "A": [
+        415,
+        0,
+        785
+      ],
+      "B": [
+        509,
+        0,
+        691
+      ]
+    },
+    "delta_pp": 7.8333,
+    "ci95_pp": [
+      4.0833,
+      11.5
+    ],
+    "opponent_pp": {
+      "V6": 8.6667,
+      "D5": 11.3333,
+      "D": 7.3333,
+      "F": 4.0
+    },
+    "one_sided_lower_pp": 4.6667
+  },
+  "guard": {
+    "WDL": {
+      "A": [
+        325,
+        0,
+        875
+      ],
+      "B": [
+        386,
+        0,
+        814
+      ]
+    },
+    "delta_pp": 5.0833,
+    "ci95_pp": [
+      1.6667,
+      8.5
+    ],
+    "opponent_pp": {
+      "Luc1": -2.0,
+      "Luc2": 1.5,
+      "C_Lop": 14.0,
+      "C_Ala": 6.0,
+      "T": 6.0,
+      "DM7_B": 5.0
+    },
+    "one_sided_lower_pp": 2.25
+  },
+  "score_gate_passed": true,
+  "training": {
+    "demo_BO3": 104,
+    "nonforced": 18797,
+    "epochs": 6,
+    "optimizer_steps": 383,
+    "SWA": [
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "commits_sha256": "8a93cd45575a890baffd4bb321c145181e3f355141c2d349e7cc672c9b14a503",
+    "spec_sha256": "5b34e86c28f42e50609674d0d17ee9e6c0e6a638b8d0db956575a6f40ff1fd7e",
+    "study_sha256": "1b9d34b8d4df27e46452333f7c459bb0722aa6197417e1102c24b8b9cd7d1d19",
+    "setup_sha256": "0a61c72b1b6df59918241e698b4b1636075ae97b1f14237754caad976e5d8e0e"
+  },
+  "vs_V6": {
+    "wins": {
+      "A": 99,
+      "B": 125
+    },
+    "BO3_per_arm": 300,
+    "units_per_BO3": 6,
+    "reply_two_units": 790,
+    "consecutive_units": 1166,
+    "original_eligible": false,
+    "checked_sha256": "fcb889882f188e0f5d2842f2eb6be1e9357f593086470b965a8d09eae8f044cc"
+  },
+  "deck_sha256": {
+    "A": "ab69469953e2e6d6cfc2ecf4c73620ecb93b420efa66db584e8c6491955671c1",
+    "B": "ab69469953e2e6d6cfc2ecf4c73620ecb93b420efa66db584e8c6491955671c1"
+  }
+}
