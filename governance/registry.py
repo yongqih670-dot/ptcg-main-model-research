@@ -80,7 +80,11 @@ def check(rows):
     recent = json.dumps(rows[12:20], sort_keys=True, separators=(",", ":")).encode()
     require(digest(recent) == "4c9f7110e19d8280625616a90abefe51e3276a6ea582d1f23ef23cbe2374e0d9",
             "December closed records changed")
+    followups = json.dumps(rows[20:25], sort_keys=True, separators=(",", ":")).encode()
+    require(digest(followups) == "d1c5c06a41374b1df1934755147d651ac6fca2ed5947187d387132aaa194ba94",
+            "December follow-ups changed")
     check_recent(by_id, summaries)
+    check_followups(by_id, summaries)
     tr = by_id["TR16"]
     require(tr["models"]["v107"] == load(ROOT / "research/autonomy/TR16_REGISTERED_ENDPOINT.json")
             ["model_sha256"], "TR16 endpoint")
@@ -143,6 +147,58 @@ def check_recent(rows, summaries):
             require(data["target"]["delta_pp"] < 5, key + " gate")
             if key.startswith("DK"):
                 require(set(row["models"].values()) == {swa}, key + " fixed weights")
+
+
+def check_score(group, size, seats):
+    scores = []
+    for arm in ("A", "B"):
+        w, d, loss = group["WDL"][arm]
+        require(w + d + loss == size and min(w, d, loss) >= 0, "BO3 total")
+        scores.append((w + .5 * d) * 100 / size)
+    delta = round(scores[1] - scores[0], 4)
+    lo, hi = group["ci95_pp"]
+    opponents = group["opponent_pp"].values()
+    require(delta == group["delta_pp"] and lo <= delta <= hi, "BO3 score")
+    require(len(opponents) == seats and abs(sum(opponents) / seats - delta) <= .0001,
+            "equal opponent weights")
+
+
+def check_followups(rows, summaries):
+    swa = rows["V6-verify"]["models"]["SWA"]
+    for key in ("DK3", "FT1", "GT1", "GT2", "GT3"):
+        row, data = rows[key], summaries[key]
+        require(data["n"] == row["n"] and row["unit"] == "BO3", key + " scope")
+        require(SHA.fullmatch(data["report_sha256"]) and SHA.fullmatch(data["evaluation_sha256"]),
+                key + " evidence")
+        require(list(row["parents"].values()) == [row["models"]["A"]], key + " control")
+        if key in ("DK3", "FT1"):
+            require(row["models"]["A"] == swa, key + " parent")
+        if key == "GT1":
+            require(row["n"] == 480 and row["receipt_sha256"] == rows["FT1"]["receipt_sha256"],
+                    "GT1 diagnostic scope")
+            check_score(data["diagnostic"], 240, 2)
+            continue
+        require(row["n"] == 4800 and data["screen_BO3"] == 1000, key + " confirmation")
+        target, guard = data["target"], data["guard"]
+        check_score(target, 1200, 4)
+        check_score(guard, 1200, 6)
+        passed = (target["delta_pp"] >= 5 and target["ci95_pp"][0] > 0
+                  and sum(v > 0 for v in target["opponent_pp"].values()) >= 3
+                  and guard["one_sided_lower_pp"] > -3 and min(guard["opponent_pp"].values()) >= -8)
+        require(passed == data["score_gate_passed"], key + " score gate")
+        if key in ("GT2", "GT3"):
+            v6 = data["vs_V6"]
+            units = v6["BO3_per_arm"] * v6["units_per_BO3"]
+            require(units == 1800 and passed and not v6["original_eligible"], key + " pressure")
+            require(2 * v6["reply_two_units"] < units and
+                    (10 * v6["consecutive_units"] >= 7 * units) == (key == "GT3"),
+                    key + " pressure thresholds")
+    require(rows["GT2"]["models"]["B"] == rows["GT3"]["parents"]["GT2"], "GT3 parent")
+    require(rows["GT3"]["decision"] == "opponent_only" and
+            summaries["GT3"]["later_exception"]["replaces"] == "Metal", "GT3 scope")
+    require(rows["DK3"]["models"]["B"] == swa and
+            set(summaries["DK3"]["deck_sha256"].values()) == {summaries["DK2"]["deck_sha256"]["B"]},
+            "DK3 frozen inputs")
 
 
 def render(rows):

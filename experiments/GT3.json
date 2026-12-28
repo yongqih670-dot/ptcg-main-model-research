@@ -1,0 +1,108 @@
+{
+  "id": "GT3",
+  "decision": "opponent_only",
+  "source": "GT3-20261228",
+  "closed_utc": "2026-12-27",
+  "protocol": "PROTOCOL.json",
+  "report_sha256": "1d67461971e48dca649eb9023f9a182051af13e883e96de12525f6602f4cb6ea",
+  "n": 4800,
+  "evaluation_sha256": "7a7d2ce4f91ecaa802746a532ea65ae5ac48d9a803722ed424f0114a6575858f",
+  "pretest_BO3": 0,
+  "screen_BO3": 1000,
+  "target": {
+    "WDL": {
+      "A": [
+        513,
+        0,
+        687
+      ],
+      "B": [
+        641,
+        0,
+        559
+      ]
+    },
+    "delta_pp": 10.6667,
+    "ci95_pp": [
+      6.8333,
+      14.5
+    ],
+    "opponent_pp": {
+      "V6": 5.3333,
+      "D5": 11.0,
+      "D": 15.3333,
+      "F": 11.0
+    },
+    "one_sided_lower_pp": 7.4167
+  },
+  "guard": {
+    "WDL": {
+      "A": [
+        366,
+        0,
+        834
+      ],
+      "B": [
+        438,
+        0,
+        762
+      ]
+    },
+    "delta_pp": 6.0,
+    "ci95_pp": [
+      2.6667,
+      9.25
+    ],
+    "opponent_pp": {
+      "Luc1": 0.0,
+      "Luc2": 3.0,
+      "C_Lop": 9.0,
+      "C_Ala": 2.5,
+      "T": 0.0,
+      "DM7_B": 21.5
+    },
+    "one_sided_lower_pp": 3.1667
+  },
+  "score_gate_passed": true,
+  "training": {
+    "demo_BO3": 247,
+    "nonforced": 48534,
+    "epochs": 7,
+    "optimizer_steps": 1148,
+    "SWA": [
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "commits_sha256": "71e4aec6ef78578e6511a27a4c655aa3b31851a657f844797ab2e2d03aa9fb05",
+    "spec_sha256": "1bbaec0c4945877113d492589e65e1a75b7b59b6f5082bdc9300f8d5fdda4007",
+    "study_sha256": "c70a5e8e2ba89ac275c5bd35994e09febbbf18d5fee785cff0553aae327bba62",
+    "setup_sha256": "2a685af6913877636b9b0984132892a0b26f5f96df18c3054c61225891641c7e"
+  },
+  "vs_V6": {
+    "wins": {
+      "A": 136,
+      "B": 152
+    },
+    "BO3_per_arm": 300,
+    "units_per_BO3": 6,
+    "reply_two_units": 893,
+    "consecutive_units": 1338,
+    "original_eligible": false,
+    "checked_sha256": "f599de15876d22c3671837056226b5977f45992b83ee15dcd25fbcc3ba16a4a9"
+  },
+  "later_exception": {
+    "scope": "local training opponent only",
+    "replaces": "Metal",
+    "report_sha256": "c6a48703490f99d79fc9da305916897f03f48261e140b1cd1238096f96c4e1de",
+    "receipt_sha256": "3818290065feadf564ddeb212413f88f04178c99922d48d4d52e76006a62ef9d",
+    "league_sha256": "db4ac8e1b8640a98bd869a27dba3fef4c1352c79500469c9ff2656e2e3cc1cbe",
+    "pressure_recount_sha256": "2118ffdfa591c3c7debb791b4c2b13051823a48113e7e5989d382b8c0b35f484"
+  },
+  "deck_sha256": {
+    "A": "ab69469953e2e6d6cfc2ecf4c73620ecb93b420efa66db584e8c6491955671c1",
+    "B": "ab69469953e2e6d6cfc2ecf4c73620ecb93b420efa66db584e8c6491955671c1"
+  }
+}

@@ -24,3 +24,8 @@ Stage | Scope | Decision | Selected result
 [SP1](../experiments/SP1.json) | 4,800 BO3 | not_promoted | Target +1.33 pp [-2.25, 4.92]. Only 2 of 4 positive.
 [DK1](../experiments/DK1.json) | 4,800 BO3 | keep_baseline | 43e36f vs 888f target +2.58 pp, safety -5.42 pp. Keep 888f.
 [DK2](../experiments/DK2.json) | 4,800 BO3 | keep_baseline | 8457b60 vs 888f target +3.54 pp, safety -4.25 pp. Keep 888f.
+[DK3](../experiments/DK3.json) | 4,800 BO3 | keep_baseline | Delay vs original on 8457b60: target -1.67 pp, Luc2 below floor. No change.
+[FT1](../experiments/FT1.json) | 4,800 BO3 | not_promoted | Target -2.25 pp, safety -4.21 pp. Retain V6 and 888f.
+[GT1](../experiments/GT1.json) | 480 BO3 | not_promoted | Ground5 49/240 vs GT1 4/240. Reject GT1.
+[GT2](../experiments/GT2.json) | 4,800 BO3 | not_promoted | Ground vs Dragapult +7.83 pp. Both pressure gates missed.
+[GT3](../experiments/GT3.json) | 4,800 BO3 | opponent_only | Ground vs Dragapult +10.67 pp. Reply 49.61% below 50%. Later exception for training only.

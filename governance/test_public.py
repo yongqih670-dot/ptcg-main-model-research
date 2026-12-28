@@ -79,6 +79,22 @@ class GovernanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "December"):
             registry.check(rows)
 
+    def test_followup_boundaries(self):
+        rows = registry.load(registry.DIRECTORY / "registry.json")
+        records = {r["id"]: r for r in rows}
+        data = {k: registry.validate(r) for k, r in records.items()}
+        for stage, section, field, value, label in [
+            ("FT1", "guard", "delta_pp", -4, "BO3 score"),
+            ("GT1", "diagnostic", "WDL", {"A": [49, 0, 192]}, "BO3 total"),
+            ("GT3", "vs_V6", "reply_two_units", 900, "pressure thresholds"),
+        ]:
+            with self.subTest(stage=stage), patch.dict(data[stage][section], {field: value}):
+                with self.assertRaisesRegex(ValueError, label):
+                    registry.check_followups(records, data)
+        rows[24]["receipt_sha256"] = "b" * 64
+        with self.assertRaisesRegex(ValueError, "follow-ups"):
+            registry.check(rows)
+
     def test_registry_rejects_drift(self):
         rows = registry.load(registry.DIRECTORY / "registry.json")
         for key, value in (("status", "active"), ("n", -1), ("evidence_sha256", "0"*64),

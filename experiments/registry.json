@@ -598,5 +598,164 @@
     "receipt_sha256": "a6a7c36a9cb8816e67ad3f8e7efaf9d69e37f7ca9127acea83ede308d5789f21",
     "evidence_commit": null,
     "runtime_commit": null
+  },
+  {
+    "id": "DK3",
+    "status": "closed",
+    "code_sha256": {
+      "assay": "b15e684b84c9aea6db485c272346d134132cb9d7085e5430dbbc165684ece271",
+      "timing_rule": "99f47feb5318c2a337efe2c7e7604051f5ce662736855fe77631ccb8c87de2fb"
+    },
+    "config_sha256": "38ac1575ea3e1801dccd1e228c19d203fc253e2b0918f78ffefe58f7b4af40a2",
+    "environment": "local CPU",
+    "parents": {
+      "V6_SWA": "dda1dde7d4a1a2de7e8312d8a0e7fa2253bfc1e7e7211ca0c4e75144e140fe7f"
+    },
+    "models": {
+      "A": "dda1dde7d4a1a2de7e8312d8a0e7fa2253bfc1e7e7211ca0c4e75144e140fe7f",
+      "B": "dda1dde7d4a1a2de7e8312d8a0e7fa2253bfc1e7e7211ca0c4e75144e140fe7f"
+    },
+    "dataset": "Frozen V6 SWA and deck, timing only. Confirmation only.",
+    "opponents": "Four targets and six safety opponents listed in evidence",
+    "seeds": {
+      "policy_base": 731270000
+    },
+    "unit": "BO3",
+    "n": 4800,
+    "decision": "keep_baseline",
+    "result": "Delay vs original on 8457b60: target -1.67 pp, Luc2 below floor. No change.",
+    "evidence": "experiments/DK3.json",
+    "evidence_sha256": "3757e7a87a5d4b4138e8730741a4b0337bc72d16d1a98334ce9d6f011cc5321a",
+    "receipt_sha256": "b1e38d0967e10d09871f28eda1616686b038e1de715ecef73ad7feff311e3e03",
+    "evidence_commit": null,
+    "runtime_commit": null
+  },
+  {
+    "id": "FT1",
+    "status": "closed",
+    "code_sha256": {
+      "train_v2": "2d8c420aca260793e9fb93cfabc07689cbc3c6343db4a573039857564ea8789b",
+      "assay": "b15e684b84c9aea6db485c272346d134132cb9d7085e5430dbbc165684ece271"
+    },
+    "config_sha256": "f758085ef074da784dd3d2c2b0c2c8b734c06736ea4c13d825e6e1900796ae13",
+    "environment": "local RTX 5070 Ti and CPU",
+    "parents": {
+      "V6_SWA": "dda1dde7d4a1a2de7e8312d8a0e7fa2253bfc1e7e7211ca0c4e75144e140fe7f"
+    },
+    "models": {
+      "A": "dda1dde7d4a1a2de7e8312d8a0e7fa2253bfc1e7e7211ca0c4e75144e140fe7f",
+      "B": "3b9ef84ac608a7abf2528fdef5a43f133c9289c36377c1f0513a4bcb02412e4a"
+    },
+    "dataset": "PPO and deck change together. Confirmation only. Luc1 and Luc2 overlap training.",
+    "opponents": "Four targets and six safety opponents listed in evidence",
+    "seeds": {
+      "policy_base": 741160000,
+      "train": 261227411
+    },
+    "unit": "BO3",
+    "n": 4800,
+    "decision": "not_promoted",
+    "result": "Target -2.25 pp, safety -4.21 pp. Retain V6 and 888f.",
+    "evidence": "experiments/FT1.json",
+    "evidence_sha256": "11a91f0dcb2dcfdb486bf20bd743c2e996e9e8f4d559f2f889d780af9cdf0851",
+    "receipt_sha256": "6248265628e24ca8c6b7ddb5000ef7e9dc932a09279b2ac19cbc6f82451a233a",
+    "evidence_commit": null,
+    "runtime_commit": null
+  },
+  {
+    "id": "GT1",
+    "status": "closed",
+    "code_sha256": {
+      "train_v2": "2d8c420aca260793e9fb93cfabc07689cbc3c6343db4a573039857564ea8789b",
+      "ground_eval": "7dc0ff0f8814c732b68fd41c0f171db3380ac5e3281f971982a42cb53ab110e2"
+    },
+    "config_sha256": "f758085ef074da784dd3d2c2b0c2c8b734c06736ea4c13d825e6e1900796ae13",
+    "environment": "local RTX 5070 Ti and CPU",
+    "parents": {
+      "Ground5": "aff806e2232bb8e9677ec8249dd594700dbeef17c56d22d2e792a6cc942732b5"
+    },
+    "models": {
+      "A": "aff806e2232bb8e9677ec8249dd594700dbeef17c56d22d2e792a6cc942732b5",
+      "B": "fbee5b3025d087c500de58cbba68afea2c9e72835861cf1577c25198d1a959b8"
+    },
+    "dataset": "One-sided opponent PPO. Separate diagnostic under the FT1 closure.",
+    "opponents": "D and F, 120 BO3 per opponent per policy",
+    "seeds": {
+      "train": 261227613
+    },
+    "unit": "BO3",
+    "n": 480,
+    "decision": "not_promoted",
+    "result": "Ground5 49/240 vs GT1 4/240. Reject GT1.",
+    "evidence": "experiments/GT1.json",
+    "evidence_sha256": "c3e206087d1d3aca5b816f940288f9e6b738bd3e2a9e310b30e92609e2c5750c",
+    "receipt_sha256": "6248265628e24ca8c6b7ddb5000ef7e9dc932a09279b2ac19cbc6f82451a233a",
+    "evidence_commit": null,
+    "runtime_commit": null
+  },
+  {
+    "id": "GT2",
+    "status": "closed",
+    "code_sha256": {
+      "learner": "dc227a27ef31e26ad5ea5a80612c416b3aa9081c4fe1ca50ef7748bbfef5ef68",
+      "check_play": "db6861b8137746276ca6d7ee06b138ef9c577e6029dc1674f152bffe98dd7e25"
+    },
+    "config_sha256": "73c4b52c8d098defed77854fd04fe0c8138bd768b40adb2c9f0028213acbfd4a",
+    "environment": "local RTX 5070 Ti and CPU",
+    "parents": {
+      "Metal": "a0a8c837ea8bfe1c24f6912e0b969f3fedee0523714ec9829281ac86d983e9f5"
+    },
+    "models": {
+      "A": "a0a8c837ea8bfe1c24f6912e0b969f3fedee0523714ec9829281ac86d983e9f5",
+      "B": "bfa44a56c2d7daff940cc89052e0bb148dab9c0f4d86a2cbe02a45cadd7d8e83"
+    },
+    "dataset": "Supervised opponent training on ab69. Confirmation only, ground perspective.",
+    "opponents": "Four targets and six safety opponents listed in evidence",
+    "seeds": {
+      "policy_base": 751310000,
+      "train": 261228818
+    },
+    "unit": "BO3",
+    "n": 4800,
+    "decision": "not_promoted",
+    "result": "Ground vs Dragapult +7.83 pp. Both pressure gates missed.",
+    "evidence": "experiments/GT2.json",
+    "evidence_sha256": "5eacac14872562db8da9df00c5cba787e02e2e4dc29ff3be6e34cfe5a77e4a56",
+    "receipt_sha256": "a87e31f8cfe78720c62e86d253d7cc302f74c5f2c17617e3deadd3a04ce8926d",
+    "evidence_commit": null,
+    "runtime_commit": null
+  },
+  {
+    "id": "GT3",
+    "status": "closed",
+    "code_sha256": {
+      "learner": "1508e309a6c6ce32f83806b166a89692549290a05f16754d8560c2dc71bf09a2",
+      "check_play": "db29c27651950d5e2041b88fe310a5b7b13a36f904964e429421c158fd3fba52",
+      "verify_pressure": "dfc1402d5ce103454fd1ba9528e5a97aa5331013cd3a8f7633df3aa01dd249fa"
+    },
+    "config_sha256": "3e1ff138f4bf4e9d530579d23efd275cbd75d9ec9e0f1a4f4af5cd0eeb225fe7",
+    "environment": "local RTX 5070 Ti and CPU",
+    "parents": {
+      "GT2": "bfa44a56c2d7daff940cc89052e0bb148dab9c0f4d86a2cbe02a45cadd7d8e83"
+    },
+    "models": {
+      "A": "bfa44a56c2d7daff940cc89052e0bb148dab9c0f4d86a2cbe02a45cadd7d8e83",
+      "B": "980f75408d58a930f102651f253c11fd6fe01da22c69859babd0e66afcf8a4be"
+    },
+    "dataset": "Supervised continuation on ab69. Fresh confirmation vs GT2, ground perspective.",
+    "opponents": "Four targets and six safety opponents listed in evidence",
+    "seeds": {
+      "policy_base": 769000000,
+      "train": 261228935
+    },
+    "unit": "BO3",
+    "n": 4800,
+    "decision": "opponent_only",
+    "result": "Ground vs Dragapult +10.67 pp. Reply 49.61% below 50%. Later exception for training only.",
+    "evidence": "experiments/GT3.json",
+    "evidence_sha256": "c98aeb54b14c472ea35d5775cb90562b16aba4b7247692382486c84ad2ef7d98",
+    "receipt_sha256": "abdd450104b4cde162d9b5adeba9ef97acb48ff8bf16ad43fe71b8c4adca7fbc",
+    "evidence_commit": null,
+    "runtime_commit": null
   }
 ]
